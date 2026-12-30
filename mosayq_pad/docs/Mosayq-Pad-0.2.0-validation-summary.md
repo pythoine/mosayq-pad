@@ -1,0 +1,5 @@
+# 0.2.0 validation scope
+
+Exact parent archive 0.1.9 SHA-256 f3b3686d8bea0363e9d23499b5134917a5d4594d48d2c1a1a965a9772f25a7f6. Approved specification is archived unmodified. 322 inherited tests retained, with necessary schema-dependent fixture/expectation updates, plus 17 new extended recurrence tests. Historical schema-9 fixture generated with the actual parent application: active, archived and trashed notes; independent schedules; snooze, checklist, folder, planning and draft; existing managed recovery point. Upgrade snapshot and historical semantic projection verified; managed fingerprint unchanged; new schema-10 backups verified and recovered independently to separate directories for both default and custom destinations. Existing backup integrity checks remain in force.
+
+See accompanying external validation for exact final ZIP identity, final test results and limitations. Qt 6 and real native desktop / global-menu / Windows testing require target environments; no claim of exhaustive platform acceptance or physical fault testing. This is an offline source release, not a published binary.

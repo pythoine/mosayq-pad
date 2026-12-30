@@ -1,0 +1,16 @@
+{
+  "id": "mosayq-pad",
+  "name": "Mosayq Pad",
+  "version": "0.2.4",
+  "publisher_id": "brunonlinespace",
+  "publisher": "brunonlinespace",
+  "portable_command": ["main.py"],
+  "icon": "mosayq_pad/assets/mosayq-pad.png",
+  "description": "Offline, colour-organised notes and checklists with local SQLite storage.",
+  "repository": "https://github.com/pythoine/mosayq-pad",
+  "desktop_id": "mosayq-pad",
+  "appstream_id": "io.github.brunonlinespace.mosayq-pad",
+  "component_kind": "extension",
+  "capabilities": {"routing": false, "open": false, "create": false},
+  "extensions": []
+}

@@ -1,0 +1,9 @@
+# Mosayq Pad 0.1.5 — qualification summary
+
+Date: 2026-12-28. Exact parent source 0.1.4 SHA-256 d4b6e69d5952a522bf7a9d7648d396059ebd7f3dfc24f8f8c44a8fce647d3e94; 65 manifest entries and 249 baseline tests verified. Approved 0.1.5 specification SHA-256 b8afb8e8fac4373f4432792c13e509d938a1c88cc25574b5d3dc8a48d83ac995.
+
+Implemented flat folders and Unfiled, independent note membership, active counts, create/rename/remove, single/bulk move, inheritance, global link navigation, folder-aware journal recovery, schema 7 migration and compatible backups/imports. Folder removal and complete restore require verified safety points. Schema 6 remains reserved and explicitly convertible only after validated unprotected source; schema 5 historical fingerprints and read-only managed backup access remain available.
+
+Development qualification: 264 tests passed (249 retained, 15 new folder cases), Linux Qt5 offscreen, IPv4/IPv6 socket creation and crypto import denied. Independent prior database migrations from schemas 1–5 (293 records each), actual schema-6 legacy exports/closed DBs/managed points from 0.1.1–0.1.3, prior managed schema-5 point and old draft, rollback refusal, actual subprocess crash and draft recovery with a folder, 293- and 3,000-note GUI browsing with folders, and actual 100 MiB + one-byte capacity boundary passed. Final archive-specific results are recorded in the separately issued validation report.
+
+No new runtime dependency, no online or encryption features. Root README and component manifest changed only the version. Original launcher, GPL license, asset files, requirements and historical audits preserved. Native Windows, native Qt6/Wayland and Factory/Suite testing are outstanding. The existing full-backup limit, synchronous live destructive transactions and directory-sync limitations remain.

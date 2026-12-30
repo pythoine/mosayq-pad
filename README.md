@@ -1,7 +1,7 @@
 <p align="center">
   <a href="https://github.com/pythoine/mosayq-pad">
     <img
-      src="mosayq_pad/assets/icons/mosayq-pad.png"
+      src="mosayq_pad/assets/mosayq-pad.png"
       alt="Mosayq Pad"
       width="256"
     >

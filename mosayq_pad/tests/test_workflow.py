@@ -255,7 +255,7 @@ class WorkflowGUI(unittest.TestCase):
         self.assertEqual(self.store.get(n.id).progress,(3,3));self.assertFalse(self.store.get(n.id).completed)
         e.undo();self.app.processEvents();self.assertEqual(self.store.get(n.id).items,n.items)
         e.redo();self.app.processEvents();self.assertEqual(self.store.get(n.id).progress,(3,3))
-        w.toggle_complete();self.assertTrue(self.store.get(n.id).completed);self.assertEqual(e.complete.text(),"Uncomplete")
+        w.toggle_complete();self.assertTrue(self.store.get(n.id).completed);self.assertEqual(e.complete.text(),"Mark Incomplete")
         w.toggle_complete();self.assertFalse(self.store.get(n.id).completed);self.assertEqual(self.store.get(n.id).progress,(3,3))
     def test_reader_failed_undo_keeps_history(self):
         n=self.check();w=self.w;e=w.editor;e.check_all(True)

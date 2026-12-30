@@ -12,73 +12,90 @@
 
 **Friendly. Fast. Focused.**
 
-Mosayq Pad is an offline, colour-organised notes and checklists desktop prototype built with Python and Qt. It focuses on local plain-text notes and checklists without connecting to any cloud service, requiring an account, or introducing a private sync backend.
+Mosayq Pad is an independent, offline, colour-organised notes and checklists desktop application built with Python and Qt. Inspired by the simplicity of ColorNote and the task organisation of Microsoft To Do, it brings fast note-taking, personal planning and reminders together in one local workspace.
 
-Current release: **0.2.4**
+**Current release:** `0.2.6`
 
 Repository: <https://github.com/pythoine/mosayq-pad>
 
 ## What Mosayq Pad is
 
-Mosayq Pad is designed for people who want local notes, checklists, colours, tags, archiving, and JSON backups in a standalone Linux desktop application.
+Mosayq Pad is designed for people who want to capture ideas, organise checklists and manage personal tasks without a cloud account, synchronisation service or network dependency. It is a standalone Suite Pythoine Extension, not a general-purpose file editor.
 
-Notes remain plain-text oriented rather than rich-text documents; Markdown files are imported as plain text rather than rendered. No source code or artwork from the supplied ColorNote web project has been incorporated.
+Notes and checklists belong to a local collection. Text and Markdown files may be imported as plain text; Markdown is not rendered and rich-text formatting is not supported.
 
 ## Highlights
 
-- Create, edit, and duplicate plain-text notes and checklists.
-- Nine colour choices, tags, and pinning.
-- Grid and list browsing, multi-term substring search, colour filtering, and modified/created/title sorting.
-- Checklist creation, editing, completion, reordering, removal, and clearing completed items.
-- Debounced automatic saving alongside explicit `Ctrl+S` saves.
-- Archive and recoverable Trash with restoration to the original location and deliberate permanent deletion.
-- One-time in-session reminders with best-effort notifications, dialog fallback, and a Reminders view (no background daemon).
-- Plain-text/Markdown import as text and selected-note export to text or JSON.
-- Validated JSON backup and merge import covering notes, checklists, colours, tags, timestamps, archive/trash state, and reminders.
-- Pre-restore recovery snapshot creation and transactional local replacement on restore.
-- System, Light, and Dark appearance with native filesystem dialogs and persistent splitter, window, view, sort, and theme settings.
+- Plain-text notes and interactive checklists, with fast creation, automatic titles, automatic saving and optional reader or edit mode.
+- Nine built-in colours, custom palettes, tags, folders and folder groups, and pinned notes.
+- Four browser modes: Grid, Details, List and Large Grid.
+- Search across note content, checklist items and tags; result types, colour filters, sorting and grouping.
+- Internal note links and navigation history, with the option to create a missing linked note.
+- Checklist ordering, item editing, checking, undo/redo, and separate whole-note completion.
+- My Day, Important, Due today, Planned, Overdue, and Completed collections.
+- Calendar dates, recurring deadlines, one-time and recurring reminders, snooze and acknowledgement.
+- Recoverable Archive and Trash, multiselection operations, and deliberate permanent deletion.
+- Import, export of selected or all notes, JSON backup and local recovery.
+- Native Qt appearance, flexible workspace layout, colour-coordinated note surfaces, and optional system tray minimisation.
 
 ## Interface
 
-Mosayq Pad keeps its workspace centred on browsing, filtering, and editing local notes and checklists with persistent layout, view, sort, and theme state.
+The workspace brings browsing, filtering and editing together with a collapsible category sidebar and compact note controls.
 
-- **Grid and List views** — switch between card/grid and list browsing (`Ctrl+1` / `Ctrl+2`).
-- **Search and filtering** — multi-term substring search (`Ctrl+F`), colour filtering, and sorting by modified date, created date, or title.
-- **Reminders view** — retains unacknowledged one-time reminders requested while the application is running.
-- **Documentation & Shortcuts** — built-in documentation (`F1`) and shortcut reference (`Shift+F1`).
+- **Layout** — switch between side-by-side and stacked browsing/editing with `Ctrl+L`. Show or hide the sidebar with `F9` and change its side with `Shift+F9`.
+- **Startup screen** — in **Edit → Settings**, choose All notes or Calendar.
+- **Open existing notes** — choose Edit mode for direct editing or Reader mode for browsing. New notes start ready to write; leave the title blank to derive it from the first nonblank line or checklist item.
+- **Views** — select Grid, Details, List or Large Grid with `Ctrl+1` through `Ctrl+4`. Sort, reverse, group and filter the browser without changing the note collection.
+- **Colours** — manage custom colours and the default note colour from Settings. The note body and checklist surfaces reflect their selected colour; neutral notes follow the system palette.
+- **Documentation and shortcuts** — `F1` opens this README; `Shift+F1` displays the searchable shortcut reference.
 
 ## Notes and checklists
 
-Notes can be created, edited, and duplicated locally without cloud accounts or proprietary lock-in.
+Create notes and checklists, duplicate existing notes, organise them by folder, colour or tag, and pin important notes. Type directly into a new note and let automatic saving take care of your edits.
 
-Checklists support item creation, editing, completion toggling, reordering, removal, and clearing completed entries. Each item can use one of nine colour choices, tags, and pinning to keep active lists easy to spot.
+Checklist items support multiline text, checking, editing, reordering, removal, clearing completed items and ordering or hiding completed items. Marking the note itself complete is independent of its checked items.
 
-## Archive, trash, and reminders
+Use internal links such as `[[Note title]]` to navigate between notes or create a new note when the target does not exist.
 
-Items can be moved to **Archive** or **Trash** rather than immediately discarded. Trashed items can be restored to their original location or permanently deleted deliberately.
+## Planning, calendar and reminders
 
-One-time reminders are requested while Mosayq Pad is open. Notifications are best-effort with a dialog fallback, and unacknowledged reminders remain visible in the Reminders view. There is no background reminder daemon or recurring-reminder scheduler.
+Add notes to My Day, mark importance, set deadlines and find pending, overdue or completed tasks in dedicated categories.
 
-## Import, export, and backups
+Use the Calendar alongside the note browser. Calendar dates, task deadlines and reminders are separate scheduling features, with support for recurring rules. Completing a repeating task can create its next occurrence while retaining the completed task.
 
-- **Import** — brings UTF-8 text or Markdown files into the collection as plain text.
-- **Export** — exports selected notes to text or JSON.
-- **JSON backup & merge import** — preserves notes, checklists, colours, tags, timestamps, archive/trash state, and reminders.
-- **Recovery-safe restore** — validates backup data first, writes a pre-restore recovery file, and replaces local notes transactionally.
+Reminders support one-time dates and times, recurrence, snoozing and acknowledgement. Desktop notifications depend on the platform notification service; due reminders are also available in Mosayq Pad. The application must remain running for reminder delivery.
+
+## System tray
+
+On desktops with a supported system tray, enable **Minimise to system tray** in **Edit → Settings**. The main window can then disappear from the taskbar while reminders, saving and configured backups continue to run. Use the tray icon to reopen the application or create a note or checklist.
+
+Quit or close the main window to stop the application. Closing is not the same as minimising to the tray. If the tray is unavailable, normal window minimisation remains available.
+
+## Archive and Trash
+
+Archive notes to remove them from active browsing without deleting them. Move unwanted notes to Trash and recover them to their previous active or archived state. Trashing a note keeps you in the current view.
+
+Permanent deletion and Empty Trash are deliberate operations with recovery safeguards.
+
+## Import, export and backups
+
+- **Import** — bring UTF-8 text or Markdown files into the note collection as plain text, or merge notes from a supported JSON backup.
+- **Export** — export a current note, selected notes or all notes as a single document or individual text/Markdown files, with selectable archive and Trash coverage where offered by the export dialog.
+- **JSON backups** — portable backups retain note records, checklists, tags, colours, folder organisation, state and scheduling metadata.
+- **Backup Manager** — configure local scheduled recovery points and retention, review backup health, and manage recovery.
+- **Restore** — validates the chosen backup, preserves a pre-restore recovery point, and replaces the local collection transactionally.
 
 ## Data and privacy
 
-Mosayq Pad has no telemetry, accounts, synchronisation, or network dependency at runtime.
+Mosayq Pad does not require accounts, telemetry, synchronisation or network access at runtime. External repository and documentation links open only when requested.
 
-The data directory stores the SQLite database (`notes.sqlite3`), settings, and a single-instance lock. SQLite may temporarily create WAL/SHM files, so prefer the built-in JSON backup over copying an open database.
+The data directory stores the SQLite database (`notes.sqlite3`), settings and profile locks. SQLite may temporarily create WAL/SHM files, so prefer the built-in backup tools rather than copying an open database.
 
-Notes and backups are **not encrypted**. Protect access to your data directory and backup files accordingly; this prototype is not a password vault.
+Notes and backups are **not encrypted**. Protect access to your data directory and backup files accordingly. Mosayq Pad is not a password vault.
 
 ## Appearance
 
-Mosayq Pad supports **System**, **Light**, and **Dark** appearance modes.
-
-On Linux, **System** retains the original Qt platform theme at startup, while **Light** and **Dark** deliberately apply explicit Fusion palettes. Live platform theme changes and frozen targets require native qualification.
+Mosayq Pad uses the native Qt desktop style and system colour palette. Individual notes use their chosen colour for note cards and content surfaces, while the rest of the application follows the desktop's appearance.
 
 ## Useful keyboard shortcuts
 
@@ -87,22 +104,38 @@ On Linux, **System** retains the original Qt platform theme at startup, while **
 | `Ctrl+N` | New text note |
 | `Ctrl+Shift+N` | New checklist |
 | `Ctrl+S` | Save |
-| `Ctrl+F` | Search |
-| `Ctrl+1` / `Ctrl+2` | Grid / List |
-| `Ctrl+P` | Pin / Unpin |
+| `Ctrl+F` | Search notes |
+| `Ctrl+Shift+F` | Find in note |
+| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` | Grid / Details / List / Large Grid |
+| `Ctrl+L` | Toggle layout |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous category |
+| `Ctrl+Page Up` / `Ctrl+Page Down` | Previous / next note |
+| `F6` / `Shift+F6` | Next / previous workspace pane |
+| `F8` | Toggle default open mode |
+| `F9` / `Shift+F9` | Toggle sidebar / switch sidebar position |
+| `F10` | Focus AppMenu |
+| `F2` | Edit note |
+| `Ctrl+P` | Pin / unpin |
 | `Ctrl+Shift+D` | Duplicate |
-| `Ctrl+Shift+A` | Archive / Unarchive |
-| `Ctrl+Shift+Delete` | Trash / Restore |
-| `Ctrl+R` | Reminder |
+| `Ctrl+Shift+C` | Complete / mark incomplete |
+| `Ctrl+Shift+I` | Toggle importance |
+| `Ctrl+Shift+Y` | Add to / remove from My Day |
+| `Ctrl+Shift+M` | Move to folder |
+| `Ctrl+Shift+K` | Recolour selected notes |
+| `Ctrl+Shift+R` | Set due date |
+| `Ctrl+R` | Set reminder |
+| `Ctrl+Shift+A` | Archive / restore from Archive |
+| `Ctrl+Shift+Delete` | Trash / restore from Trash |
+| `Ctrl+,` | Settings |
 | `F1` | Documentation |
-| `Shift+F1` | Shortcuts |
+| `Shift+F1` | Keyboard Shortcuts |
 | `Ctrl+Q` | Quit |
 
- 
+Some commands are available only with a suitable note, selection or workspace view. Consult **Help → Keyboard Shortcuts** for the full inventory.
 
 ## Running from source
 
-Python 3.10+ and **PyQt6** are recommended, with **PyQt5** supported as a compatibility fallback. Linux source operation is the target of this prototype; Windows source operation is intended but not tested.
+Python 3.10+ and **PyQt6** are recommended, with **PyQt5** supported as a compatibility fallback. Linux is the primary tested source platform.
 
 From the extracted source root:
 
@@ -111,7 +144,6 @@ python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install -r mosayq_pad/requirements.txt
 python3 main.py
-
 ```
 
 Other useful launch forms:
@@ -119,10 +151,7 @@ Other useful launch forms:
 ```bash
 python3 main.py --version
 python3 main.py --data-dir /path/to/private-notes
-
 ```
-
-
 
 ### Backup recovery
 
@@ -131,21 +160,7 @@ If the active database cannot be read, leave it untouched and recover a known-go
 ```bash
 python3 main.py --recover-backup backup.json --data-dir /path/to/new-recovery
 python3 main.py --data-dir /path/to/new-recovery
-
 ```
-
-
-
-## Validation
-
-The Python storage implementation is independent of Qt. Run the packaged tests from the source root:
-
-```bash
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s mosayq_pad/tests -v
-
-```
-
-GUI tests run against the offscreen Qt platform.
 
 ## Data directory and configuration
 
@@ -153,23 +168,17 @@ On Linux, the default data directory is:
 
 ```text
 $XDG_DATA_HOME/brunonlinespace/mosayq-pad/
-
 ```
 
 falling back to:
 
 ```text
 ~/.local/share/brunonlinespace/mosayq-pad/
-
 ```
 
-On first default launch, valid Mosaic Pad 0.01 data is copied into a new directory that has no database or settings yet, leaving the old directory in place. An existing Mosayq Pad database is never automatically merged or overwritten, and legacy JSON backups remain readable. Explicit `--data-dir` paths isolate stores for testing or portability.
+On Windows, the default is under `%LOCALAPPDATA%\brunonlinespace\mosayq-pad\` (or the local AppData fallback).
 
-## Scope
-
-Mosayq Pad is an **offline, colour-organised notes and checklists prototype**.
-
-It intentionally omits Markdown rendering, rich-text editing, recurring reminders, OS background services, sync, encryption, sharing, password-vault guarantees, and installer integration. Test it against a separate data directory before relying on it for important notes.
+The current active data location can be found in **Help → About Mosayq Pad** or opened from **File → Open Data Folder**. Explicit `--data-dir` paths isolate stores for testing or portability.
 
 ## License
 
@@ -179,8 +188,8 @@ See the root `LICENSE` for the complete licence text.
 
 ## Links
 
-* Mosayq Pad: [https://github.com/pythoine/mosayq-pad](https://www.google.com/url?sa=E&source=gmail&q=https://github.com/pythoine/mosayq-pad)
-* Issues: [https://github.com/pythoine/mosayq-pad/issues](https://www.google.com/search?q=https://github.com/pythoine/mosayq-pad/issues)
+* Mosayq Pad: [https://github.com/pythoine/mosayq-pad](https://github.com/pythoine/mosayq-pad)
+* Issues: [https://github.com/pythoine/mosayq-pad/issues](https://github.com/pythoine/mosayq-pad/issues)
 * Suite Pythoine: [https://github.com/pythoine/suite](https://github.com/pythoine/suite)
 * Publisher: [https://github.com/brunonlinespace/](https://github.com/brunonlinespace/)
 

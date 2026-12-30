@@ -155,7 +155,7 @@ def window_probe():
         category_pair(w.editor.find_input,f.text)
         w.editor.close_find()
         # An ordinary native action works without installing the local filter.
-        w.sort.setFocus();app.processEvents()
+        w.sort_button.setFocus();app.processEvents()
         key(w,"Key_Tab",CTRL)
         assert w.view=="pinned",w.view
         key(w,"Key_Tab",CTRL|SHIFT)

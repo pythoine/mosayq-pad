@@ -1,7 +1,7 @@
 {
   "id": "mosayq-pad",
   "name": "Mosayq Pad",
-  "version": "0.2.4",
+  "version": "0.2.6",
   "publisher_id": "brunonlinespace",
   "publisher": "brunonlinespace",
   "portable_command": ["main.py"],

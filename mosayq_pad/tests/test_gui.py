@@ -49,13 +49,15 @@ class GuiTests(unittest.TestCase):
 
     def test_bulk_export_menu_separate_from_backups(self):
         file=self.window.menuBar().actions()[0].menu()
-        names=[action.text() for action in file.actions()]
-        self.assertIn("Export",names)
-        self.assertIn("Backup Current Note (JSON)…",names)
-        self.assertIn("Backup All Notes…",names)
-        submenu=next(action.menu() for action in file.actions() if action.text()=="Export")
-        self.assertEqual([action.text() for action in submenu.actions()],
-                         ["Current Note…","Export All Notes as Single Document…","Export All Notes as Individual Files…"])
+        menus={a.text():a.menu() for a in file.actions() if a.menu()}
+        self.assertIn("Export",menus)
+        self.assertIn("Backup",menus)
+        exports={a.text():a.menu() for a in menus["Export"].actions()}
+        self.assertEqual(list(exports),["Current Note…","Selected Notes","All Notes"])
+        self.assertEqual([a.text() for a in exports["All Notes"].actions()],["Single Document…","Individual Files…"])
+        self.assertEqual([a.text() for a in exports["Selected Notes"].actions()],["Single Document…","Individual Files…"])
+        self.assertEqual([a.text() for a in menus["Backup"].actions() if not a.isSeparator()],
+                         ["Current Note (JSON)…","All Notes…","Backup Manager…","Restore Backup…"])
 
     def test_bulk_export_all_despite_filter_and_pending_edit(self):
         from mosayq_pad.storage import Note

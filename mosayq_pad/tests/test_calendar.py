@@ -271,14 +271,14 @@ class CalendarGUI(unittest.TestCase):
         self.assertEqual(self.store.get(n.id),n)
     def test_browse_preference_and_calendar_geometry(self):
         n=self.note(calendar_date="2026-12-27");self.w.set_view_mode("large-grid");self.calendar()
-        self.assertEqual(self.w.mode,"large-grid");self.assertEqual(self.w.notes.mode,"list");self.assertFalse(self.w.browse_mode.isVisible())
+        self.assertEqual(self.w.mode,"large-grid");self.assertEqual(self.w.notes.mode,"list");self.assertFalse(self.w.mode_button.isVisible())
         for layout in ("side-by-side","stacked"):
             self.w.set_layout(layout);self.w.resize(850,500);self.app.processEvents()
             self.assertEqual(self.w.calendar.table.rowCount(),6)
             self.assertGreaterEqual(self.w.calendar.table.height(),self.w.calendar.table.minimumHeight())
             self.assertGreaterEqual(self.w.calendar.height(),self.w.calendar.minimumSizeHint().height())
             self.assertEqual(self.ids(),{n.id})
-        self.w.select_view("all");self.assertEqual(self.w.notes.mode,"large-grid");self.assertTrue(self.w.browse_mode.isVisible())
+        self.w.select_view("all");self.assertEqual(self.w.notes.mode,"large-grid");self.assertTrue(self.w.mode_button.isVisible())
         self.assertFalse(self.w.calendar_scroll.isVisible())
     def test_native_link_hover_and_exact_whitespace_unicode(self):
         n=self.note("Source",body="ordinary 😀 [[Missing]]\nnext line")

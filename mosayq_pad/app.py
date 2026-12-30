@@ -23,6 +23,9 @@ from .storage import validate_calendar_date, validate_due_date, validate_my_day,
 from .safety import create_private_dir, private_empty_file, private_existing_file, validate_internal_file
 from .qt import QtCore as C, QtGui as G, QtWidgets as W, q, enum, execute, action_class
 from . import search_results as matches
+from .dialogs import show_shortcuts, show_about
+from .presentation import (SidebarDelegate, CompactToolButton, ResponsiveNoteActions, bind_choice_menu,
+    NAV_SECTION, NAV_HEADER, NAV_LABEL, NAV_COUNT, NAV_INDENT, NAV_COLLAPSED, SECTIONS, SECTION_LABELS)
 
 _UNSET_REPEAT=object()
 ROLE = q("ItemDataRole", "UserRole")
@@ -136,6 +139,11 @@ def reminder_label(note,moment=None):
 
 def blend(base, accent, ratio):
     return G.QColor(*(round(a*(1-ratio)+b*ratio) for a,b in zip(base.getRgb()[:3], accent.getRgb()[:3])))
+
+def note_background(palette,colors,key):
+    base=palette.color(enum(G.QPalette,"ColorRole","Base"))
+    if key=="neutral" or key not in colors:return base
+    return blend(base,G.QColor(colors[key][1]),.14)
 
 def link_ink(palette,selected=False):
     if selected:return palette.color(enum(G.QPalette,"ColorRole","HighlightedText"))
@@ -315,7 +323,7 @@ class CardDelegate(W.QStyledItemDelegate):
         selected = bool(option.state & enum(W.QStyle,"StateFlag","State_Selected"))
         focused = bool(option.state & enum(W.QStyle,"StateFlag","State_HasFocus"))
         hi = pal.color(enum(G.QPalette,"ColorRole","Highlight"))
-        fill = hi if selected else blend(base, accent, .14 if n.color != "neutral" else .05)
+        fill = hi if selected else blend(base,accent,.05) if n.color=="neutral" else note_background(pal,self.colors,n.color)
         if selected:
             fg = pal.color(enum(G.QPalette,"ColorRole","HighlightedText"))
         painter.setPen(G.QPen(blend(fill, fg, .23), 1))
@@ -612,38 +620,29 @@ class NoteEditor(W.QWidget):
         self.find_hits=[]
         self.revealed=None
         root=W.QVBoxLayout(self)
-        root.setContentsMargins(18,14,18,14)
-        root.setSpacing(10)
-        tools=W.QHBoxLayout()
+        root.setContentsMargins(10,8,10,8)
+        root.setSpacing(6)
         self.kind=W.QLabel()
         self.outside=W.QLabel("Outside current filter")
-        self.outside.hide()
+        self.outside.setWordWrap(True);self.outside.hide()
         f=self.kind.font(); f.setBold(True); self.kind.setFont(f)
-        tools.addWidget(self.kind)
-        tools.addWidget(self.outside)
-        tools.addStretch()
-        self.pin=W.QToolButton(text="Pin")
-        self.archive=W.QToolButton(text="Archive")
-        self.trash=W.QToolButton(text="Trash")
-        self.more=W.QToolButton(text="Duplicate")
-        for button,signal in ((self.pin,self.pin_requested),(self.archive,self.archive_requested),
-                             (self.trash,self.trash_requested),(self.more,self.duplicate_requested)):
-            button.clicked.connect(signal.emit); tools.addWidget(button)
-        root.addLayout(tools)
-        mode=W.QHBoxLayout()
         self.mode_label=W.QLabel()
-        mode.addWidget(self.mode_label)
-        mode.addStretch()
-        self.complete=W.QPushButton("Complete")
-        self.edit=W.QPushButton("Edit")
-        self.done=W.QPushButton("Done")
-        for b,signal in ((self.complete,self.complete_requested),(self.edit,self.edit_requested),
-                         (self.done,self.done_requested)):
-            mode.addWidget(b); b.clicked.connect(signal.emit)
-        self.find_button=W.QPushButton("Find")
-        self.find_button.clicked.connect(self.open_find)
-        mode.addWidget(self.find_button)
-        root.addLayout(mode)
+        status=W.QHBoxLayout()
+        status.addWidget(self.kind);status.addStretch();status.addWidget(self.mode_label)
+        root.addLayout(status);root.addWidget(self.outside)
+        tools=W.QHBoxLayout();tools.setSpacing(4)
+        self.complete=CompactToolButton("Complete",maximum=154)
+        self.pin=CompactToolButton("Pin",maximum=90)
+        self.edit=CompactToolButton("Edit",maximum=90)
+        self.done=CompactToolButton("Done",maximum=90)
+        self.more=CompactToolButton("More",maximum=100)
+        self.more.setPopupMode(enum(W.QToolButton,"ToolButtonPopupMode","InstantPopup"))
+        self.more.setAccessibleName("More note actions")
+        for b,signal in ((self.complete,self.complete_requested),(self.pin,self.pin_requested),
+                         (self.edit,self.edit_requested),(self.done,self.done_requested)):
+            b.clicked.connect(signal.emit);tools.addWidget(b)
+        tools.addStretch();tools.addWidget(self.more)
+        root.addLayout(tools)
         self.find_bar=W.QWidget()
         find=W.QHBoxLayout(self.find_bar); find.setContentsMargins(0,0,0,0)
         self.find_input=W.QLineEdit(); self.find_input.setPlaceholderText("Find in note…")
@@ -678,14 +677,13 @@ class NoteEditor(W.QWidget):
         self.body=W.QPlainTextEdit(); self.body.setPlaceholderText("Write your note here…")
         self.stack.addWidget(self.body)
         checks=W.QWidget(); check_layout=W.QVBoxLayout(checks); check_layout.setContentsMargins(0,0,0,0)
-        prefs=W.QHBoxLayout()
-        self.item_order=W.QComboBox()
+        self.check_preferences=W.QWidget(checks);self.check_preferences.hide()
+        self.item_order=W.QComboBox(self.check_preferences)
         for label,key in (("Manual order","manual"),("Alphabetical A–Z","title"),("Unchecked first","status")):
             self.item_order.addItem(label,key)
         self.item_order.setCurrentIndex(max(0,self.item_order.findData(settings.value("checklist_order","manual"))))
-        self.hide_done=W.QCheckBox("Hide completed")
+        self.hide_done=W.QCheckBox("Hide completed",self.check_preferences)
         self.hide_done.setChecked(str(settings.value("checklist_hide_done","false")).lower() in ("true","1"))
-        prefs.addWidget(self.item_order,1); prefs.addWidget(self.hide_done); check_layout.addLayout(prefs)
         self.entry=W.QWidget(); entry=W.QHBoxLayout(self.entry); entry.setContentsMargins(0,0,0,0)
         self.item_input=MultilineInput(); self.item_input.setPlaceholderText("Add checklist item… (Ctrl+Enter)")
         self.item_input.setMaximumHeight(76)
@@ -701,36 +699,36 @@ class NoteEditor(W.QWidget):
         self.checks.customContextMenuRequested.connect(self.check_menu)
         check_layout.addWidget(self.checks,1)
         progress=W.QHBoxLayout(); self.check_progress=W.QLabel(); progress.addWidget(self.check_progress,1)
-        self.up=W.QPushButton("Up"); self.down=W.QPushButton("Down"); self.remove_item_button=W.QPushButton("Remove")
+        self.up=CompactToolButton("Up",maximum=55); self.down=CompactToolButton("Down",maximum=65); self.remove_item_button=CompactToolButton("Remove",maximum=80)
         self.clear_completed_button=W.QPushButton("Remove checked")
         for b in (self.up,self.down,self.remove_item_button): progress.addWidget(b)
         self.check_tools=W.QToolButton(text="Checklist actions")
         self.check_tools.setPopupMode(enum(W.QToolButton,"ToolButtonPopupMode","InstantPopup"))
         self.check_popup=W.QMenu(self.check_tools); self.check_tools.setMenu(self.check_popup)
+        self.check_popup.aboutToShow.connect(lambda:self.populate_check_menu(self.check_popup))
         progress.addWidget(self.check_tools); check_layout.addLayout(progress)
         self.stack.addWidget(checks); root.addWidget(self.stack,1)
-        footer=W.QHBoxLayout(); self.reminder=W.QPushButton("Set reminder…")
-        self.reminder.clicked.connect(self.reminder_requested.emit); footer.addWidget(self.reminder); footer.addStretch()
-        self.info=W.QLabel(); self.info.setWordWrap(True); footer.addWidget(self.info); root.addLayout(footer)
-        self.calendar_meta=W.QToolButton()
+        planning_group=W.QWidget();planning=W.QHBoxLayout(planning_group);planning.setSpacing(4);planning.setContentsMargins(0,0,0,0)
+        self.my_day_button=CompactToolButton(maximum=112)
+        self.importance_button=CompactToolButton(maximum=102)
+        self.deadline_button=CompactToolButton(maximum=200)
+        self.my_day_button.clicked.connect(self.my_day_requested.emit)
+        self.importance_button.clicked.connect(self.importance_requested.emit)
+        self.deadline_button.clicked.connect(self.deadline_requested.emit)
+        for b in (self.my_day_button,self.importance_button,self.deadline_button):planning.addWidget(b)
+        schedule_group=W.QWidget();schedule=W.QHBoxLayout(schedule_group);schedule.setSpacing(4);schedule.setContentsMargins(0,0,0,0)
+        self.reminder=CompactToolButton("Reminder…",maximum=220)
+        self.reminder.clicked.connect(self.reminder_requested.emit)
+        self.calendar_meta=CompactToolButton("Calendar…",maximum=220)
         self.calendar_meta.clicked.connect(self.calendar_requested.emit)
         self.calendar_meta.setAccessibleName("Calendar date")
-        self.calendar_meta.hide()
-        self.calendar_read=W.QLabel();self.calendar_read.setTextFormat(q("TextFormat","PlainText"));self.calendar_read.hide()
-        # A separate compact metadata row is present only for a dated note.
-        root.addWidget(self.calendar_meta,0,ALIGN_LEFT)
-        root.addWidget(self.calendar_read,0,ALIGN_LEFT)
-        planning=W.QHBoxLayout()
-        self.importance_button=W.QToolButton()
-        self.importance_button.clicked.connect(self.importance_requested.emit)
-        self.deadline_button=W.QToolButton()
-        self.deadline_button.clicked.connect(self.deadline_requested.emit)
-        self.my_day_button=W.QToolButton()
-        self.my_day_button.clicked.connect(self.my_day_requested.emit)
-        planning.addWidget(self.my_day_button);planning.addWidget(self.importance_button);planning.addWidget(self.deadline_button);planning.addStretch()
-        root.addLayout(planning)
+        self.calendar_read=W.QLabel();self.calendar_read.setTextFormat(q("TextFormat","PlainText"));self.calendar_read.setWordWrap(True);self.calendar_read.hide()
+        schedule.addWidget(self.reminder);schedule.addWidget(self.calendar_meta);schedule.addWidget(self.calendar_read)
+        self.planning_actions=ResponsiveNoteActions(planning_group,schedule_group);root.addWidget(self.planning_actions)
+        self.info=W.QLabel(); self.info.setWordWrap(True);root.addWidget(self.info)
         for signal in (self.title.textChanged,self.body.textChanged,self.tags.textChanged,self.color.currentIndexChanged,self.item_input.textChanged):
             signal.connect(self._changed)
+        self.color.currentIndexChanged.connect(self.apply_note_colour)
         self.checks.itemChanged.connect(self.item_toggled)
         self.checks.currentRowChanged.connect(self.update_buttons)
         self.checks.itemDoubleClicked.connect(lambda item:self.edit_item(item.data(ROLE)))
@@ -785,6 +783,25 @@ class NoteEditor(W.QWidget):
             self.color.addItem("Unavailable colour",current)
         self.color.setCurrentIndex(max(0,self.color.findData(current)))
         self.color.blockSignals(old)
+        self.apply_note_colour()
+
+    def apply_note_colour(self,*_):
+        if not self.note:return
+        key=self.color.currentData() if self.editing else self.note.color
+        native=self.palette()
+        for widget in (self.title,self.tags,self.body,self.checks,self.item_input):
+            palette=G.QPalette()
+            if key in self.colors and key!="neutral":
+                palette=G.QPalette(native)
+                for group in ("Active","Inactive","Disabled"):
+                    cg=enum(G.QPalette,"ColorGroup",group)
+                    base=native.color(cg,enum(G.QPalette,"ColorRole","Base"))
+                    accent=G.QColor(self.colors[key][1])
+                    palette.setColor(cg,enum(G.QPalette,"ColorRole","Base"),blend(base,accent,.14))
+                    alternate=native.color(cg,enum(G.QPalette,"ColorRole","AlternateBase"))
+                    palette.setColor(cg,enum(G.QPalette,"ColorRole","AlternateBase"),blend(alternate,accent,.14))
+            widget.setPalette(palette)
+        self.refresh_links()
 
     def body_text(self):
         """Literal plain text: preserve NBSP and soft line separators.
@@ -989,17 +1006,14 @@ class NoteEditor(W.QWidget):
                           (" · Archived" if note.state=="archived" else " · Trash" if locked else ""))
         self.mode_label.setText(("Editing" if editable else "Reading")+(" · Completed" if note.completed else ""))
         f=self.title.font(); f.setStrikeOut(note.completed and not editable); self.title.setFont(f)
-        self.complete.setText("Uncomplete" if note.completed else ("Complete & repeat" if note.state=="active" else "Complete & stop") if note.due_repeat else "Complete")
+        self.complete.setText("Mark Incomplete" if note.completed else ("Complete & repeat" if note.state=="active" else "Complete & stop") if note.due_repeat else "Complete")
         self.complete.setVisible(not locked)
         self.edit.setVisible(not locked and not editable)
         self.done.setVisible(editable)
         self.pin.setText("Unpin" if note.pinned else "Pin")
         self.pin.setVisible(not locked and note.state=="active")
-        self.archive.setText("Unarchive" if note.state=="archived" else "Archive")
-        self.archive.setVisible(not locked)
-        self.trash.setText("Restore" if locked else "Trash")
-        self.trash.show(); self.reminder.show()
-        self.more.setVisible(not locked)
+        self.more.show()
+        self.reminder.setVisible(not locked or bool(note.reminder))
         self.title.setReadOnly(not editable); self.body.setReadOnly(not editable); self.tags.setReadOnly(not editable)
         self.color.setEnabled(editable); self.color.setVisible(editable)
         self.read_color.setVisible(not editable)
@@ -1007,24 +1021,26 @@ class NoteEditor(W.QWidget):
         self.read_color.setToolTip("<span>"+html.escape("Note colour: "+self.colors.get(note.color,("Unavailable colour",""))[0])+"</span>")
         self.entry.setVisible(editable)
         self.reminder.setEnabled(note.state=="active")
-        self.reminder.setText(reminder_label(note) or "Set reminder…")
+        self.reminder.setText(reminder_label(note) or "Reminder…")
         self.reminder.setToolTip((reminder_label(note) or "Set reminder") + ("\nSeries anchor: "+note.reminder_rule["anchor"]+" · "+note.reminder_rule["zone"] if note.reminder_rule else ""))
         if locked:self.reset_link_cursor()
         dated=bool(note.calendar_date)
         label="Calendar: "+date_text(note.calendar_date) if dated else ""
         if dated and note.calendar_repeat is not None:label+=" · "+repeat_label(note.calendar_repeat)
-        self.calendar_meta.setText(label);self.calendar_meta.setToolTip("Change calendar date")
-        self.calendar_meta.setVisible(dated and not locked)
+        self.calendar_meta.setText(label or "Calendar…");self.calendar_meta.setToolTip(label or "Set calendar date")
+        self.calendar_meta.setVisible(not locked)
         self.calendar_read.setText(label);self.calendar_read.setVisible(dated and locked)
         self.info.setText("Edited "+local_date(note.modified))
         self.update_planning_display()
+        self.apply_note_colour()
+        self.planning_actions.reflow()
         self.update_buttons()
 
     def update_planning_display(self):
         if not self.note:return
         n=self.note;locked=n.state=="trashed"
         label="Important" if n.important else "Mark important"
-        self.importance_button.setText(("★ " if n.important else "☆ ")+label)
+        self.importance_button.setText(("★ " if n.important else "☆ ")+"Important")
         self.importance_button.setAccessibleName("Remove importance" if n.important and not locked else label)
         self.importance_button.setToolTip("Remove importance" if n.important and not locked else label)
         self.importance_button.setEnabled(not locked)
@@ -1040,11 +1056,12 @@ class NoteEditor(W.QWidget):
         action="Remove from My Day" if member else "Add to My Day"
         if eligible and getattr(self,"include_due",False) and n.due_date==self.planning_day:
             action="Remove manual My Day (due today remains)" if member else "Add manually to My Day (due today)"
-        self.my_day_button.setText(action)
+        self.my_day_button.setText("✓ My Day" if member else "My Day")
         self.my_day_button.setAccessibleName(action)
         self.my_day_button.setToolTip(action)
         self.my_day_button.setEnabled(eligible)
         self.my_day_button.setVisible(eligible)
+        self.planning_actions.reflow()
 
     def visible_items(self):
         result=list(self.items)
@@ -1106,15 +1123,21 @@ class NoteEditor(W.QWidget):
         self.up.setEnabled(manual and row>0); self.down.setEnabled(manual and 0<=row<n-1)
         self.remove_item_button.setEnabled(editable and row>=0)
         self.clear_completed_button.setEnabled(editable and done>0)
-        self.check_tools.setVisible(bool(self.note and self.note.kind=="checklist" and self.note.state!="trashed"))
+        self.check_tools.setVisible(bool(self.note and self.note.kind=="checklist"))
         self.add_item_button.setEnabled(editable and bool(self.item_input.text().strip()))
-        self.populate_check_menu(self.check_popup)
         self.ui_changed.emit()
 
     def populate_check_menu(self,menu):
         menu.clear()
-        if not self.note or self.note.state=="trashed":
+        if not self.note:
             return
+        order=menu.addMenu("Order")
+        from .presentation import fill_choice_menu
+        fill_choice_menu(order,self.item_order)
+        hide=menu.addAction("Hide completed items");hide.setCheckable(True);hide.setChecked(self.hide_done.isChecked())
+        hide.triggered.connect(self.hide_done.setChecked)
+        if self.note.state=="trashed":return
+        menu.addSeparator()
         def add(label,callback,enabled=True):
             if enabled:
                 a=menu.addAction(label); a.triggered.connect(lambda checked=False:callback())
@@ -1620,6 +1643,9 @@ class MainWindow(W.QMainWindow):
         raw_visible=str(settings.value("sidebar_visible","true")).lower()
         self.sidebar_visible=raw_visible not in ("false","0")
         self.sidebar_width=160
+        raw_sections=settings.value("sidebar/collapsed_sections",[])
+        if isinstance(raw_sections,str):raw_sections=[raw_sections]
+        self.collapsed_sections=set(raw_sections or [])&set(SECTIONS) if isinstance(raw_sections,(list,tuple)) else set()
         self.startup_screen=validated_choice(settings.value("startup_screen"),STARTUP_SCREENS,"all")
         self.search_group="all";self.applied_match_group="all";self.match_query=""
         self.match_summaries={};self._summary_cache={};self._summary_query=""
@@ -1645,6 +1671,8 @@ class MainWindow(W.QMainWindow):
         self.reverse_sort=str(settings.value("planning/reverse","false")).lower() in ("true","1")
         self.group_by=settings.value("planning/group_by","none")
         if self.group_by not in ("none","due","folder","color"):self.group_by="none"
+        self.minimise_to_tray=str(settings.value("minimise_to_tray","false")).lower() in ("true","1")
+        self.tray=None;self.tray_hidden=False;self.shortcuts_dialog=None;self.about_dialog=None
         self.desktop_notifications = str(settings.value("desktop_notifications","true")).lower() not in ("false","0")
         self.show_color_counts = str(settings.value("show_color_counts", "true")).lower() not in ("false", "0")
         self.setWindowTitle(f"{APP_NAME} {VERSION}")
@@ -1683,18 +1711,15 @@ class MainWindow(W.QMainWindow):
         app=W.QApplication.instance()
         if hasattr(app,"paletteChanged"):
             app.paletteChanged.connect(self.schedule_native_appearance)
-        self.select_view(self.startup_screen)
+        self.select_view(self.startup_screen,expand_section=False)
         geometry = settings.value("geometry")
         if isinstance(geometry,(C.QByteArray,bytes,bytearray)):
             self.restoreGeometry(geometry)
         self.initial_pane_restore=True
         self.restore_pane_settings()
-        self.tray = None
-        if W.QSystemTrayIcon.isSystemTrayAvailable():
-            self.tray = W.QSystemTrayIcon(app_icon(),self)
-            self.tray.setToolTip(APP_NAME)
-            self.tray.activated.connect(self.tray_click)
-            self.tray.show()
+        self.setup_tray()
+        self.tray_watch=C.QTimer(self);self.tray_watch.setInterval(2000)
+        self.tray_watch.timeout.connect(self.check_tray);self.tray_watch.start()
         self.notified_reminders=set()
         self.due_tokens=set()
         self.remind_timer = C.QTimer(self)
@@ -1737,12 +1762,13 @@ class MainWindow(W.QMainWindow):
         self.brand_icon.setAlignment(ALIGN_CENTER)
         brand_layout.addWidget(self.brand_icon)
         brand_layout.addWidget(brand)
+        brand_group.setSizePolicy(enum(W.QSizePolicy,"Policy","Minimum"),enum(W.QSizePolicy,"Policy","Preferred"))
         top.addWidget(brand_group)
-        top.addSpacing(18)
+        top.addSpacing(8)
         self.search = W.QLineEdit()
         self.search.setPlaceholderText("Search notes and tags…")
         self.search.setClearButtonEnabled(True)
-        self.search.setMinimumWidth(170)
+        self.search.setMinimumWidth(90)
         self.search.textChanged.connect(lambda:self.search_timer.start())
         self.search.returnPressed.connect(self.submit_search)
         history_icon=G.QIcon.fromTheme("view-history")
@@ -1755,7 +1781,10 @@ class MainWindow(W.QMainWindow):
         self.history_shortcut=shortcut_cls(G.QKeySequence("Alt+Down"),self.search)
         self.history_shortcut.activated.connect(self.show_history_menu)
         top.addWidget(self.search,1)
-        self.sort = W.QComboBox()
+        # Hidden native controls retain the existing filter/sort state and
+        # signal contracts; the visible presentation uses native menus.
+        self.presentation_models=W.QWidget(central);self.presentation_models.hide()
+        self.sort = W.QComboBox(self.presentation_models)
         for label,key in [("Last edited","modified"),("Date created","created"),("Title A–Z","title"),
                           ("Colour","color"),("Reminder time","reminder"),("Due date","due_date"),("Importance","importance"),("Completion status","completion"),("Completion date","completed_at"),("Calendar date","calendar_date")]:
             self.sort.addItem(label,key)
@@ -1763,23 +1792,24 @@ class MainWindow(W.QMainWindow):
         self.applied_sort = self.sort.currentData()
         self.sort.setAccessibleName("Sort notes")
         self.sort.currentIndexChanged.connect(self.sort_changed)
-        top.addWidget(self.sort)
-        self.color_filter = W.QComboBox()
+        self.color_filter = W.QComboBox(self.presentation_models)
         self.color_filter.setAccessibleName("Filter by colour")
         self.color_filter.setSizeAdjustPolicy(enum(W.QComboBox,"SizeAdjustPolicy","AdjustToMinimumContentsLengthWithIcon"))
-        self.color_filter.setMinimumContentsLength(13);self.color_filter.setMaximumWidth(230)
+        self.color_filter.setMinimumContentsLength(6)
+        self.color_filter.setSizePolicy(enum(W.QSizePolicy,"Policy","Expanding"),enum(W.QSizePolicy,"Policy","Fixed"))
         self.color_filter.addItem("All colours",None)
         for key,(label,color) in self.colors.items():
             self.color_filter.addItem(icon_color(color),label,key)
         self.color_filter.currentIndexChanged.connect(self.filter_changed)
-        top.addWidget(self.color_filter)
-        self.browse_mode = W.QComboBox()
+        self.browse_mode = W.QComboBox(self.presentation_models)
         self.browse_mode.setAccessibleName("Browse mode")
         for key, label in BROWSE_MODES.items():
             self.browse_mode.addItem(label,key)
         self.browse_mode.setCurrentIndex(self.browse_mode.findData(self.mode))
         self.browse_mode.currentIndexChanged.connect(lambda: self.set_view_mode(self.browse_mode.currentData()))
-        top.addWidget(self.browse_mode)
+        self.browse_mode.setSizeAdjustPolicy(enum(W.QComboBox,"SizeAdjustPolicy","AdjustToMinimumContentsLengthWithIcon"))
+        self.browse_mode.setMinimumContentsLength(5)
+        self.browse_mode.setSizePolicy(enum(W.QSizePolicy,"Policy","Preferred"),enum(W.QSizePolicy,"Policy","Fixed"))
         self.new_text = W.QPushButton("New note")
         self.new_check = W.QPushButton("New checklist")
         self.new_text.clicked.connect(lambda:self.create("text"))
@@ -1796,6 +1826,9 @@ class MainWindow(W.QMainWindow):
         self.nav = W.QListWidget()
         self.nav.setMinimumWidth(125)
         self.nav.setMaximumWidth(275)
+        self.nav.setItemDelegate(SidebarDelegate(self.nav))
+        self.nav.setHorizontalScrollBarPolicy(q("ScrollBarPolicy","ScrollBarAlwaysOff"))
+        self.nav.itemClicked.connect(self.sidebar_header_clicked)
         self.nav.currentItemChanged.connect(self.nav_changed)
         self.nav.setContextMenuPolicy(q("ContextMenuPolicy","CustomContextMenu"))
         self.nav.customContextMenuRequested.connect(self.folder_context_menu)
@@ -1820,8 +1853,8 @@ class MainWindow(W.QMainWindow):
         hfont.setBold(True)
         hfont.setPointSizeF(hfont.pointSizeF()+2)
         self.view_title.setFont(hfont)
-        header.addWidget(self.view_title)
-        header.addStretch()
+        self.view_title.setSizePolicy(enum(W.QSizePolicy,"Policy","Ignored"),enum(W.QSizePolicy,"Policy","Preferred"))
+        header.addWidget(self.view_title,1)
         self.count = W.QLabel()
         header.addWidget(self.count)
         browsel.addLayout(header)
@@ -1831,7 +1864,7 @@ class MainWindow(W.QMainWindow):
         self.match_type.currentIndexChanged.connect(self.change_match_group)
         self.match_type.hide();browsel.addWidget(self.match_type)
         self.notes = NoteList()
-        self.secondary_sort = W.QComboBox()
+        self.secondary_sort = W.QComboBox(self.presentation_models)
         self.secondary_sort.setAccessibleName("Order within colour")
         self.secondary_sort.addItem("Within colour: Last edited", "modified")
         self.secondary_sort.addItem("Within colour: Title A–Z", "title")
@@ -1839,16 +1872,25 @@ class MainWindow(W.QMainWindow):
         self.applied_secondary = self.secondary_sort.currentData()
         self.secondary_sort.setVisible(self.sort.currentData()=="color")
         self.secondary_sort.currentIndexChanged.connect(self.sort_changed)
-        browsel.addWidget(self.secondary_sort)
         controls=W.QHBoxLayout()
-        self.group_choice=W.QComboBox();self.group_choice.setAccessibleName("Group notes by")
+        controls.setSpacing(4)
+        self.group_choice=W.QComboBox(self.presentation_models);self.group_choice.setAccessibleName("Group notes by")
         for key,label in (("none","Group: None"),("due","Group: Due date"),("folder","Group: Folder"),("color","Group: Colour")):self.group_choice.addItem(label,key)
         self.group_choice.setCurrentIndex(self.group_choice.findData(self.group_by))
         self.group_choice.currentIndexChanged.connect(self.presentation_changed)
-        self.reverse_choice=W.QCheckBox("Reverse sort");self.reverse_choice.setChecked(self.reverse_sort)
+        self.reverse_choice=W.QCheckBox("Reverse sort",self.presentation_models);self.reverse_choice.setChecked(self.reverse_sort)
         self.reverse_choice.toggled.connect(self.presentation_changed)
         self.group_status=W.QLabel("");self.group_status.setWordWrap(True)
-        controls.addWidget(self.group_choice);controls.addWidget(self.reverse_choice);controls.addStretch()
+        self.color_button=CompactToolButton("All colours",maximum=155)
+        self.color_button.setAccessibleName("Colour filter")
+        self.color_button.setToolButtonStyle(q("ToolButtonStyle","ToolButtonTextBesideIcon"))
+        self.sort_button=CompactToolButton("Sort",maximum=128)
+        self.sort_button.setAccessibleName("Sort and group notes")
+        self.mode_button=CompactToolButton("View",maximum=105)
+        self.mode_button.setAccessibleName("Note display mode")
+        for b in (self.color_button,self.sort_button,self.mode_button):
+            b.setPopupMode(enum(W.QToolButton,"ToolButtonPopupMode","InstantPopup"));controls.addWidget(b)
+        controls.addStretch()
         browsel.addLayout(controls);browsel.addWidget(self.group_status)
         self.browse_layout=browsel
         self.calendar_scroll=W.QScrollArea(browse)
@@ -1934,7 +1976,15 @@ class MainWindow(W.QMainWindow):
         self.multi_label.setAlignment(ALIGN_LEFT|ALIGN_TOP)
         self.multi_label.setWordWrap(True)
         multi_layout.addWidget(self.multi_label)
-        self.multi_actions = W.QToolButton(text="Selected notes actions")
+        self.multi_quick={}
+        quick=W.QGridLayout()
+        for i,(key,label) in enumerate((("move_folder","Move"),("color","Colour"),("complete","Complete"),
+                                        ("archive","Archive"),("trash","Trash"))):
+            b=CompactToolButton(label,maximum=160)
+            b.setToolButtonStyle(q("ToolButtonStyle","ToolButtonTextBesideIcon"))
+            self.multi_quick[key]=b;quick.addWidget(b,i//3,i%3)
+        multi_layout.addLayout(quick)
+        self.multi_actions = W.QToolButton(text="More actions")
         self.multi_actions.setPopupMode(enum(W.QToolButton,"ToolButtonPopupMode","InstantPopup"))
         self.multi_menu = W.QMenu(self.multi_actions)
         self.multi_actions.setMenu(self.multi_menu)
@@ -1976,81 +2026,47 @@ class MainWindow(W.QMainWindow):
         return a
 
     def build_menu(self):
-        file = self.menuBar().addMenu("&File")
+        menubar=self.menuBar()
+        file=menubar.addMenu("&File")
+        edit_menu=menubar.addMenu("&Edit")
+        note=menubar.addMenu("&Note")
+        folder_menu=menubar.addMenu("F&older")
+        navigate=menubar.addMenu("Na&vigate")
+        view=menubar.addMenu("&View")
+        helpmenu=menubar.addMenu("&Help")
+        self.note_actions={};self.batch_actions={};self.note_submenus=[]
+
         self.action(file,"New Note",lambda:self.create("text"),"Ctrl+N")
         self.action(file,"New Checklist",lambda:self.create("checklist"),"Ctrl+Shift+N")
         self.action(file,"Save",self.flush,"Ctrl+S")
         file.addSeparator()
-        self.action(file,"Import Text / Markdown…",self.import_text)
-        self.action(file,"Import Notes from Backup…",self.import_backup)
-        self.note_actions={}
+        imports=file.addMenu("Import")
+        self.action(imports,"Text / Markdown…",self.import_text)
+        self.action(imports,"Notes from Backup…",self.import_backup)
         exports=file.addMenu("Export")
         self.note_actions["export_text"]=self.action(exports,"Current Note…",self.export_text)
-        self.action(exports,"Export All Notes as Single Document…",lambda:self.export_all(False))
-        self.action(exports,"Export All Notes as Individual Files…",lambda:self.export_all(True))
-        selected_exports = file.addMenu("Export Selected Notes")
-        self.batch_actions = {}
-        self.batch_actions["export_document"] = self.action(selected_exports,"Export Selected as Single Document…",lambda:self.export_selected(False))
-        self.batch_actions["export_files"] = self.action(selected_exports,"Export Selected as Individual Files…",lambda:self.export_selected(True))
-        self.selected_exports = selected_exports
-        file.addSeparator()
-        self.note_actions["export_json"]=self.action(file,"Backup Current Note (JSON)…",lambda:self.export_backup(True))
-        self.action(file,"Backup All Notes…",lambda:self.export_backup(False))
-        self.action(file,"Backup Manager…",self.backup_manager)
-        self.action(file,"Restore Backup…",self.restore_backup)
+        selected_exports=exports.addMenu("Selected Notes")
+        self.batch_actions["export_document"]=self.action(selected_exports,"Single Document…",lambda:self.export_selected(False))
+        self.batch_actions["export_files"]=self.action(selected_exports,"Individual Files…",lambda:self.export_selected(True))
+        self.selected_exports=selected_exports
+        all_exports=exports.addMenu("All Notes")
+        self.action(all_exports,"Single Document…",lambda:self.export_all(False))
+        self.action(all_exports,"Individual Files…",lambda:self.export_all(True))
+        backups=file.addMenu("Backup")
+        self.note_actions["export_json"]=self.action(backups,"Current Note (JSON)…",lambda:self.export_backup(True))
+        self.action(backups,"All Notes…",lambda:self.export_backup(False))
+        backups.addSeparator()
+        self.action(backups,"Backup Manager…",self.backup_manager)
+        self.action(backups,"Restore Backup…",self.restore_backup)
         file.addSeparator()
         self.action(file,"Open Data Folder",self.open_folder)
         self.action(file,"Quit",self.close,"Ctrl+Q")
-        note = self.menuBar().addMenu("&Note")
-        self.note_actions["edit"]=self.action(note,"Edit",self.begin_edit,"F2")
-        self.note_actions["complete"]=self.action(note,"Complete",self.toggle_complete)
-        self.note_actions["find"]=self.action(note,"Find in Note",self.editor.open_find,"Ctrl+Shift+F")
-        self.note_actions["search_match"]=self.action(note,"Go to Search Match…",self.choose_search_match)
-        self.note_actions["links"]=self.action(note,"Links in Note…",self.links_in_note)
-        self.note_actions["pin"]=self.action(note,"Pin / Unpin",self.toggle_pin,"Ctrl+P")
-        self.note_actions["duplicate"]=self.action(note,"Duplicate",self.duplicate,"Ctrl+Shift+D")
-        self.note_actions["move_folder"]=self.action(note,"Move to Folder…",self.move_folder_dialog)
-        self.note_actions["archive"]=self.action(note,"Archive / Unarchive",self.archive,"Ctrl+Shift+A")
-        self.note_actions["trash"]=self.action(note,"Move to Trash / Restore",self.trash,"Ctrl+Shift+Delete")
-        self.note_actions["calendar_date"]=self.action(note,"Set Calendar Date…",self.calendar_date_dialog)
-        self.note_actions["my_day"]=self.action(note,"Add to My Day",self.toggle_my_day)
-        self.note_actions["importance"]=self.action(note,"Mark Important",self.toggle_importance)
-        self.note_actions["due_date"]=self.action(note,"Set Due Date…",self.due_date_dialog)
-        self.note_actions["clear_due"]=self.action(note,"Clear Due Date",lambda:self.planning_action("due_date",None))
-        self.note_actions["reminder"]=self.action(note,"Set Reminder…",self.reminder_dialog,"Ctrl+R")
-        self.note_actions["ack_reminder"]=self.action(note,"Acknowledge Reminder",lambda:self.reminder_action("ack"))
-        self.note_actions["snooze_reminder"]=self.action(note,"Snooze Reminder…",self.snooze_reminder)
-        self.note_actions["skip_calendar"]=self.action(note,"Skip This Calendar Occurrence…",self.skip_calendar_occurrence)
-        self.note_actions["skip_reminder"]=self.action(note,"Skip This Reminder Occurrence…",self.skip_reminder_occurrence)
-        self.note_actions["delete"]=self.action(note,"Permanently Delete Trashed Note…",self.delete_permanent)
-        self.empty_trash_action=self.action(note,"Empty Trash…",self.empty_trash)
-        self.empty_trash_action.setEnabled(False)
-        note.addSeparator()
-        self.batch_actions["add_my_day"]=self.action(note,"Add Selected to My Day",lambda:self.set_my_day(True))
-        self.batch_actions["remove_my_day"]=self.action(note,"Remove Selected from My Day",lambda:self.set_my_day(False))
-        self.batch_actions["important"]=self.action(note,"Mark Selected Important",lambda:self.planning_action("important",True))
-        self.batch_actions["unimportant"]=self.action(note,"Remove Selected Importance",lambda:self.planning_action("important",False))
-        self.batch_actions["complete"]=self.action(note,"Mark Selected Complete",lambda:self.batch_dialog("complete"))
-        self.batch_actions["uncomplete"]=self.action(note,"Mark Selected Incomplete",lambda:self.batch_dialog("uncomplete"))
-        self.batch_actions["color"] = self.action(note,"Recolour Selected…",lambda:self.batch_dialog("color"))
-        self.batch_actions["add_tags"] = self.action(note,"Add Tags to Selected…",lambda:self.batch_dialog("add_tags"))
-        self.batch_actions["remove_tags"] = self.action(note,"Remove Tags from Selected…",lambda:self.batch_dialog("remove_tags"))
-        folder_menu=self.menuBar().addMenu("F&older")
-        self.action(folder_menu,"New Folder…",self.new_folder)
-        self.rename_folder_action=self.action(folder_menu,"Rename Folder…",self.rename_folder)
-        self.remove_folder_action=self.action(folder_menu,"Remove Folder…",self.remove_folder)
-        self.action(folder_menu,"New Group…",lambda:self.group_action("new"))
-        self.action(folder_menu,"Rename Group…",lambda:self.group_action("rename"))
-        self.action(folder_menu,"Remove Group…",lambda:self.group_action("remove"))
-        self.action(folder_menu,"Move Folder to Group…",lambda:self.folder_detail_action("group"))
-        self.action(folder_menu,"Change Folder Icon…",lambda:self.folder_detail_action("icon"))
-        self.stop_repeat_action=self.action(note,"Complete and Stop Repeating…",lambda:self.complete_repeating(True))
-        self.next_task_id=None
-        self.next_task_action=self.action(note,"Go to Next Occurrence",self.goto_next_task);self.next_task_action.setVisible(False)
-        edit_menu=self.menuBar().addMenu("&Edit")
+
         self.undo_action=self.action(edit_menu,"Undo",lambda:self.dispatch_undo(False),"Ctrl+Z")
         self.redo_action=self.action(edit_menu,"Redo",lambda:self.dispatch_undo(True),"Ctrl+Shift+Z")
         self.redo_action.setShortcuts([G.QKeySequence("Ctrl+Shift+Z"),G.QKeySequence("Ctrl+Y")])
+        edit_menu.addSeparator()
+        self.note_actions["find"]=self.action(edit_menu,"Find in Note",self.editor.open_find,"Ctrl+Shift+F")
         self.find_next_action=self.action(edit_menu,"Next Match",lambda:self.editor.find_next(1),"F3")
         self.find_previous_action=self.action(edit_menu,"Previous Match",lambda:self.editor.find_next(-1),"Shift+F3")
         self.find_close_shortcut=G.QShortcut(G.QKeySequence("Esc"),self.editor) if hasattr(G,"QShortcut") else W.QShortcut(G.QKeySequence("Esc"),self.editor)
@@ -2058,37 +2074,135 @@ class MainWindow(W.QMainWindow):
         self.find_close_shortcut.activated.connect(self.editor.close_find)
         self.find_close_shortcut.setEnabled(False)
         edit_menu.addSeparator()
-        self.action(edit_menu,"Settings…",self.settings_dialog)
-        self.action(edit_menu,"Colour Management…",self.palette_dialog)
-        view = self.menuBar().addMenu("&View")
-        self.action(view,"Search",self.focus_search,"Ctrl+F")
-        self.action(view,"Search History…",self.show_history_menu)
-        self.action(view,"Calendar",lambda:self.select_view("calendar"))
-        nav_menu=view.addMenu("Note Navigation")
-        self.back_action=self.action(nav_menu,"Back",lambda:self.navigate_history(False),"Alt+Left")
-        self.forward_action=self.action(nav_menu,"Forward",lambda:self.navigate_history(True),"Alt+Right")
+        self.action(edit_menu,"Settings…",self.settings_dialog,"Ctrl+,")
+
+        def command(key,label,slot,shortcut=None,batch=False):
+            # A single QAction per operation, shared by all command surfaces.
+            a=QAction(label,self)
+            if shortcut:a.setShortcut(G.QKeySequence(shortcut))
+            a.triggered.connect(lambda checked=False:slot())
+            (self.batch_actions if batch else self.note_actions)[key]=a
+            return a
+
+        command("edit","Edit",self.begin_edit,"F2")
+        command("complete","Complete",self.toggle_complete,"Ctrl+Shift+C")
+        command("pin","Pin",self.toggle_pin,"Ctrl+P")
+        command("duplicate","Duplicate",self.duplicate,"Ctrl+Shift+D")
+        command("move_folder","Move to Folder…",self.move_folder_dialog,"Ctrl+Shift+M")
+        command("archive","Archive",self.archive,"Ctrl+Shift+A")
+        command("trash","Move to Trash",self.trash,"Ctrl+Shift+Delete")
+        command("calendar_date","Set Calendar Date…",self.calendar_date_dialog)
+        command("my_day","Add to My Day",self.toggle_my_day,"Ctrl+Shift+Y")
+        command("importance","Mark Important",self.toggle_importance,"Ctrl+Shift+I")
+        command("due_date","Set Due Date…",self.due_date_dialog,"Ctrl+Shift+R")
+        command("clear_due","Clear Due Date",lambda:self.planning_action("due_date",None))
+        command("reminder","Set Reminder…",self.reminder_dialog,"Ctrl+R")
+        command("ack_reminder","Acknowledge Reminder",lambda:self.reminder_action("ack"))
+        command("snooze_reminder","Snooze Reminder…",self.snooze_reminder)
+        command("skip_calendar","Skip This Calendar Occurrence…",self.skip_calendar_occurrence)
+        command("skip_reminder","Skip This Reminder Occurrence…",self.skip_reminder_occurrence)
+        command("delete","Permanently Delete Trashed Note…",self.delete_permanent)
+        self.empty_trash_action=QAction("Empty Trash…",self)
+        self.empty_trash_action.triggered.connect(lambda checked=False:self.empty_trash())
+        self.empty_trash_action.setEnabled(False);self.empty_trash_action.setVisible(False)
+        command("add_my_day","Add Selected to My Day",lambda:self.set_my_day(True),batch=True)
+        command("remove_my_day","Remove Selected from My Day",lambda:self.set_my_day(False),batch=True)
+        command("important","Mark Selected Important",lambda:self.planning_action("important",True),batch=True)
+        command("unimportant","Remove Selected Importance",lambda:self.planning_action("important",False),batch=True)
+        command("complete","Complete Selected",lambda:self.batch_dialog("complete"),batch=True)
+        command("uncomplete","Mark Selected Incomplete",lambda:self.batch_dialog("uncomplete"),batch=True)
+        command("color","Recolour Selected…",lambda:self.batch_dialog("color"),"Ctrl+Shift+K",batch=True)
+        command("add_tags","Add Tags to Selected…",lambda:self.batch_dialog("add_tags"),batch=True)
+        command("remove_tags","Remove Tags from Selected…",lambda:self.batch_dialog("remove_tags"),batch=True)
+        self.stop_repeat_action=QAction("Complete and Stop Repeating…",self)
+        self.stop_repeat_action.triggered.connect(lambda checked=False:self.complete_repeating(True))
+        self.next_task_id=None
+        self.next_task_action=QAction("Go to Next Occurrence",self)
+        self.next_task_action.triggered.connect(lambda checked=False:self.goto_next_task())
+        self.next_task_action.setVisible(False)
+        self.note_menu=note
+        self.build_note_surface(note)
+
+        self.action(folder_menu,"New Folder…",self.new_folder)
+        self.rename_folder_action=self.action(folder_menu,"Rename Folder…",self.rename_folder)
+        self.remove_folder_action=self.action(folder_menu,"Remove Folder…",self.remove_folder)
+        folder_menu.addSeparator()
+        self.action(folder_menu,"Move Folder to Group…",lambda:self.folder_detail_action("group"))
+        self.action(folder_menu,"Change Folder Icon…",lambda:self.folder_detail_action("icon"))
+        groups=folder_menu.addMenu("Groups")
+        self.action(groups,"New Group…",lambda:self.group_action("new"))
+        self.action(groups,"Rename Group…",lambda:self.group_action("rename"))
+        self.action(groups,"Remove Group…",lambda:self.group_action("remove"))
+
+        self.back_action=self.action(navigate,"Back",lambda:self.navigate_history(False),"Alt+Left")
+        self.forward_action=self.action(navigate,"Forward",lambda:self.navigate_history(True),"Alt+Right")
         self.back_action.setEnabled(False);self.forward_action.setEnabled(False)
-        self.mode_actions = {}
-        group_cls = getattr(G,"QActionGroup",None) or W.QActionGroup
-        mode_group = group_cls(self)
-        mode_group.setExclusive(True)
+        navigate.addSeparator()
+        self.action(navigate,"Search",self.focus_search,"Ctrl+F")
+        self.action(navigate,"Search History…",self.show_history_menu)
+        self.note_actions["search_match"]=self.action(navigate,"Go to Search Match…",self.choose_search_match)
+        self.note_actions["links"]=self.action(navigate,"Links in Note…",self.links_in_note)
+        navigate.addSeparator()
+        self.action(navigate,"Previous Note",lambda:self.step_note(-1),"Ctrl+PgUp")
+        self.action(navigate,"Next Note",lambda:self.step_note(1),"Ctrl+PgDown")
+        self.action(navigate,"Next Pane",lambda:self.cycle_pane(1),"F6")
+        self.action(navigate,"Previous Pane",lambda:self.cycle_pane(-1),"Shift+F6")
+        self.action(navigate,"Focus AppMenu",self.focus_appmenu,"F10")
+        navigate.addSeparator()
+        self.previous_category_action=self.action(navigate,"Previous Category",lambda:self.cycle_category(-1),"Ctrl+Shift+Tab")
+        self.next_category_action=self.action(navigate,"Next Category",lambda:self.cycle_category(1),"Ctrl+Tab")
+        self.categories_menu=navigate.addMenu("Categories")
+        group_cls=getattr(G,"QActionGroup",None) or W.QActionGroup
+        self.category_group=group_cls(self);self.category_group.setExclusive(True)
+        self.category_sections={k:self.categories_menu.addMenu(SECTION_LABELS[k]) for k in SECTIONS}
+        self.category_folders=self.category_sections["folders"]
+        self.category_tags=self.category_sections["tags"]
+        for submenu in (self.categories_menu,*self.category_sections.values()):
+            submenu.aboutToHide.connect(lambda:C.QTimer.singleShot(0,self.sync_category_menu))
+        for a in (self.previous_category_action,self.next_category_action):
+            a.setShortcutContext(q("ShortcutContext","WindowShortcut"))
+        self.category_key_filter=CategoryNavigationFilter(
+            self,self.previous_category_action,self.next_category_action,
+            (self.search,self.nav,self.notes,self.editor.title,self.editor.body,
+             self.editor.tags,self.editor.find_input,self.editor.item_input,self.editor.checks))
+
+        self.mode_actions={}
+        display=view.addMenu("Display Mode");self.display_menu=display
+        mode_group=group_cls(self);mode_group.setExclusive(True)
         for index,(key,label) in enumerate(BROWSE_MODES.items(),1):
-            action = self.action(view,label,lambda m=key:self.set_view_mode(m),f"Ctrl+{index}")
-            action.setCheckable(True)
-            action.setChecked(key==self.mode)
-            mode_group.addAction(action)
-            self.mode_actions[key] = action
-        self.counts_action = self.action(view,"Show Colour Counts",self.toggle_color_counts)
-        self.counts_action.setCheckable(True)
-        self.counts_action.setChecked(self.show_color_counts)
+            action=self.action(display,label,lambda m=key:self.set_view_mode(m),f"Ctrl+{index}")
+            action.setCheckable(True);action.setChecked(key==self.mode)
+            mode_group.addAction(action);self.mode_actions[key]=action
+        mode_popup=W.QMenu(self.mode_button)
+        for a in self.mode_actions.values():mode_popup.addAction(a)
+        self.mode_button.setMenu(mode_popup)
+        self.sort_by_menu=bind_choice_menu(view.addMenu("Sort By"),self.sort)
+        group_labels={"none":"None","due":"Due date","folder":"Folder","color":"Colour"}
+        self.group_by_menu=bind_choice_menu(view.addMenu("Group By"),self.group_choice,group_labels)
+        self.secondary_sort_menu=bind_choice_menu(view.addMenu("Within Colour"),self.secondary_sort)
+        self.color_filter_menu=bind_choice_menu(view.addMenu("Colour Filter"),self.color_filter)
+        filter_popup=bind_choice_menu(W.QMenu(self.color_button),self.color_filter)
+        self.color_button.setMenu(filter_popup)
+        self.reverse_action=QAction("Reverse Order",self)
+        self.reverse_action.setCheckable(True);self.reverse_action.setChecked(self.reverse_sort)
+        self.reverse_action.triggered.connect(self.reverse_choice.setChecked)
+        view.addAction(self.reverse_action)
+        self.sort_popup=W.QMenu(self.sort_button)
+        self.sort_popup.setTitle("Sort and Group")
+        bind_choice_menu(self.sort_popup.addMenu("Sort By"),self.sort)
+        self.popup_group_menu=bind_choice_menu(self.sort_popup.addMenu("Group By"),self.group_choice,group_labels)
+        self.popup_secondary_menu=bind_choice_menu(self.sort_popup.addMenu("Within Colour"),self.secondary_sort)
+        self.sort_popup.addAction(self.reverse_action)
+        self.sort_button.setMenu(self.sort_popup)
+        view.addSeparator()
         self.layout_actions={}
         layout_menu=view.addMenu("Layout")
         self.action(layout_menu,"Toggle Layout",self.toggle_layout,"Ctrl+L")
         layout_menu.addSeparator()
-        layout_group=group_cls(self); layout_group.setExclusive(True)
+        layout_group=group_cls(self);layout_group.setExclusive(True)
         for key,label in PANE_LAYOUTS.items():
             a=self.action(layout_menu,label,lambda k=key:self.set_layout(k))
-            a.setCheckable(True); layout_group.addAction(a); a.setChecked(key==self.pane_layout)
+            a.setCheckable(True);layout_group.addAction(a);a.setChecked(key==self.pane_layout)
             self.layout_actions[key]=a
         sidebar_menu=view.addMenu("Category Sidebar")
         self.sidebar_visibility_action=self.action(sidebar_menu,"Show Category Sidebar",self.toggle_sidebar,"F9")
@@ -2101,34 +2215,113 @@ class MainWindow(W.QMainWindow):
             a=self.action(sidebar_menu,label,lambda k=key:self.set_sidebar_position(k))
             a.setCheckable(True);position_group.addAction(a);a.setChecked(key==self.sidebar_position)
             self.sidebar_position_actions[key]=a
-        self.categories_menu=view.addMenu("Categories")
-        self.previous_category_action=self.action(self.categories_menu,"Previous Category",lambda:self.cycle_category(-1),"Ctrl+Shift+Tab")
-        self.next_category_action=self.action(self.categories_menu,"Next Category",lambda:self.cycle_category(1),"Ctrl+Tab")
-        self.categories_menu.addSeparator()
-        self.category_group=group_cls(self);self.category_group.setExclusive(True)
-        self.category_folders=self.categories_menu.addMenu("Folders")
-        self.category_tags=self.categories_menu.addMenu("Tags")
-        for submenu in (self.categories_menu,self.category_folders,self.category_tags):
-            submenu.aboutToHide.connect(lambda:C.QTimer.singleShot(0,self.sync_category_menu))
-        # Keep menu shortcuts native and local to the main window. Intercept
-        # the exact pair only in known inputs that can claim focus traversal.
-        for action in (self.previous_category_action,self.next_category_action):
-            action.setShortcutContext(q("ShortcutContext","WindowShortcut"))
-        self.category_key_filter=CategoryNavigationFilter(
-            self,self.previous_category_action,self.next_category_action,
-            (self.search,self.nav,self.notes,self.editor.title,self.editor.body,
-             self.editor.tags,self.editor.find_input,self.editor.item_input,self.editor.checks))
+        sections=sidebar_menu.addMenu("Expanded Sections")
+        self.section_actions={}
+        for key in SECTIONS:
+            a=QAction(SECTION_LABELS[key],sections);a.setCheckable(True)
+            a.setChecked(key not in self.collapsed_sections)
+            a.triggered.connect(lambda checked,k=key:self.set_section_expanded(k,checked))
+            sections.addAction(a);self.section_actions[key]=a
         self.open_mode_actions={}
         open_menu=view.addMenu("Open Existing Notes")
-        open_group=group_cls(self); open_group.setExclusive(True)
+        self.action(open_menu,"Toggle Default Open Mode",lambda:self.set_open_mode("reader" if self.open_mode=="edit" else "edit"),"F8")
+        open_menu.addSeparator()
+        open_group=group_cls(self);open_group.setExclusive(True)
         for key,label in OPEN_MODES.items():
             a=self.action(open_menu,label,lambda k=key:self.set_open_mode(k))
-            a.setCheckable(True); open_group.addAction(a); a.setChecked(key==self.open_mode)
+            a.setCheckable(True);open_group.addAction(a);a.setChecked(key==self.open_mode)
             self.open_mode_actions[key]=a
-        helpmenu = self.menuBar().addMenu("&Help")
+        self.counts_action=self.action(view,"Show Colour Counts",self.toggle_color_counts)
+        self.counts_action.setCheckable(True);self.counts_action.setChecked(self.show_color_counts)
         self.action(helpmenu,"Documentation",self.documentation,"F1")
         self.action(helpmenu,"Keyboard Shortcuts",self.shortcuts,"Shift+F1")
         self.action(helpmenu,f"About {APP_NAME}",self.about)
+
+        self.editor_more_menu=W.QMenu(self.editor.more)
+        self.editor.more.setMenu(self.editor_more_menu)
+        self.build_note_surface(self.editor_more_menu,extra=True)
+        self.build_note_surface(self.multi_menu,extra=True)
+        for key,button in self.multi_quick.items():
+            button.clicked.connect(lambda checked=False,k=key:self.trigger_quick(k))
+        self.update_sort_controls()
+
+    def build_note_surface(self,menu,extra=False,contextual=False):
+        """One command vocabulary; alternate surfaces reference the same actions."""
+        n=self.note_actions;b=self.batch_actions
+        def add(actions):
+            for a in actions:
+                if not contextual or (a.isEnabled() and a.isVisible()):menu.addAction(a)
+        def section(title,actions):
+            actions=[a for a in actions if not contextual or (a.isEnabled() and a.isVisible())]
+            if not actions:return
+            sub=menu.addMenu(title)
+            for a in actions:sub.addAction(a)
+            if not contextual:self.note_submenus.append(sub)
+        add([n["edit"],n["complete"],b["complete"],b["uncomplete"],n["pin"],n["duplicate"]])
+        if extra:
+            add([n["find"],n["search_match"],n["links"]])
+        if not contextual or menu.actions():menu.addSeparator()
+        section("Organise",[n["move_folder"],b["color"],b["add_tags"],b["remove_tags"]])
+        section("Planning",[n["my_day"],b["add_my_day"],b["remove_my_day"],n["importance"],b["important"],b["unimportant"],
+                            n["due_date"],n["clear_due"],self.stop_repeat_action,self.next_task_action])
+        section("Calendar",[n["calendar_date"],n["skip_calendar"]])
+        section("Reminder",[n["reminder"],n["ack_reminder"],n["snooze_reminder"],n["skip_reminder"]])
+        if extra:
+            section("Export",[n["export_text"],b["export_document"],b["export_files"],n["export_json"]])
+        if not contextual or menu.actions():menu.addSeparator()
+        add([n["archive"],n["trash"],n["delete"]])
+        if not extra:add([self.empty_trash_action])
+
+    def update_note_submenus(self):
+        for sub in self.note_submenus:
+            sub.menuAction().setVisible(any(a.isVisible() for a in sub.actions()))
+            sub.menuAction().setEnabled(any(a.isVisible() and a.isEnabled() for a in sub.actions()))
+
+    def quick_action(self,key):
+        if key=="color":return self.batch_actions["color"]
+        if key=="complete":
+            return self.batch_actions["complete"] if self.batch_actions["complete"].isEnabled() else self.batch_actions["uncomplete"]
+        return self.note_actions[key]
+
+    def trigger_quick(self,key):
+        a=self.quick_action(key)
+        if a.isEnabled() and a.isVisible():a.trigger()
+
+    def update_quick_actions(self):
+        icons={"move_folder":"folder","color":"color-management","complete":"dialog-ok-apply","archive":"archive-insert","trash":"user-trash"}
+        fallback={"move_folder":"SP_DirIcon","color":"SP_DialogResetButton","complete":"SP_DialogApplyButton","archive":"SP_DialogSaveButton","trash":"SP_TrashIcon"}
+        labels={"move_folder":"Move","color":"Colour","complete":"Complete","archive":"Archive","trash":"Trash"}
+        for key,button in self.multi_quick.items():
+            a=self.quick_action(key)
+            label=labels[key]
+            if key=="complete" and a is self.batch_actions["uncomplete"]:label="Incomplete"
+            if key in ("archive","trash") and a.text().startswith("Restore"):label="Restore"
+            button.setText(label);button.setToolTip(a.text())
+            button.setAccessibleName(a.text())
+            icon=G.QIcon.fromTheme(icons[key])
+            if icon.isNull():icon=self.style().standardIcon(enum(W.QStyle,"StandardPixmap",fallback[key]))
+            button.setIcon(icon);button.setEnabled(a.isEnabled() and a.isVisible())
+
+    def update_sort_controls(self):
+        if not hasattr(self,"sort_popup"):return
+        names={"modified":"Edited","created":"Created","title":"Title","color":"Colour","reminder":"Reminder",
+               "due_date":"Due date","importance":"Importance","completion":"Status","completed_at":"Completed","calendar_date":"Calendar"}
+        self.sort_button.setText("Sort: "+names.get(self.sort.currentData(),""))
+        group=self.group_choice.currentText().replace("Group: ","")
+        tip="Sort: "+self.sort.currentText()+" · Group: "+group
+        if self.reverse_sort:tip+=" · Reverse"
+        if self.sort.currentData()=="color":tip+=" · "+self.secondary_sort.currentText()
+        self.sort_button.setToolTip(tip);self.sort_button.setAccessibleName(tip)
+        self.reverse_action.setChecked(self.reverse_sort);self.reverse_action.setEnabled(self.reverse_choice.isEnabled())
+        for menu in (self.group_by_menu,self.popup_group_menu):menu.setEnabled(self.group_choice.isEnabled())
+        for menu in (self.secondary_sort_menu,self.popup_secondary_menu):menu.menuAction().setVisible(self.sort.currentData()=="color")
+        self.color_button.setText(self.color_filter.currentText())
+        self.color_button.setToolTip(self.color_filter.currentText())
+        self.color_button.setAccessibleName("Colour filter: "+self.color_filter.currentText())
+        self.color_button.setIcon(self.color_filter.itemIcon(self.color_filter.currentIndex()))
+        self.mode_button.setText(self.browse_mode.currentText())
+        self.mode_button.setToolTip("Display mode: "+self.browse_mode.currentText())
+        self.mode_button.setAccessibleName("Display mode: "+self.browse_mode.currentText())
 
     def selected_notes(self):
         """Current visible targets in browsing order, never a hidden editor note."""
@@ -2179,11 +2372,13 @@ class MainWindow(W.QMainWindow):
                 enabled=False
             action=self.note_actions[key]
             action.setEnabled(enabled)
-            action.setVisible(enabled if key in ("ack_reminder","snooze_reminder","skip_calendar","skip_reminder") else not multiple or enabled)
+            action.setVisible(enabled if key in ("ack_reminder","snooze_reminder","skip_calendar","skip_reminder","delete","clear_due") else not multiple or enabled)
         state=next(iter(states)) if len(states)==1 else n.state if n else None
-        self.note_actions["archive"].setText(("Restore from Archive" if state=="archived" else "Archive") if selected else "Archive / Unarchive")
-        self.note_actions["trash"].setText(("Restore from Trash" if state=="trashed" else "Move to Trash") if selected else "Move to Trash / Restore")
+        self.note_actions["archive"].setText("Restore from Archive" if state=="archived" else "Archive")
+        self.note_actions["trash"].setText("Restore from Trash" if state=="trashed" else "Move to Trash")
         self.note_actions["delete"].setText("Permanently Delete Selected…" if multiple else "Permanently Delete Trashed Note…")
+        self.note_actions["reminder"].setText("Change Reminder…" if displayed and displayed.reminder else "Set Reminder…")
+        self.note_actions["complete"].setText("Mark Incomplete" if displayed and displayed.completed else self.note_actions["complete"].text())
         self.note_actions["pin"].setText("Unpin" if n and n.pinned else "Pin")
         can_edit=bool(selected) and states <= {"active","archived"}
         for key,action in self.batch_actions.items():
@@ -2199,20 +2394,15 @@ class MainWindow(W.QMainWindow):
             action.setEnabled(enabled)
             action.setVisible(enabled)
         self.selected_exports.menuAction().setVisible(bool(selected))
-        self.multi_menu.clear()
         if multiple:
-            for key in ("move_folder","archive","trash","delete","due_date","clear_due"):
-                if allowed[key]:
-                    self.multi_menu.addAction(self.note_actions[key])
-            for key in ("complete","uncomplete","add_my_day","remove_my_day","important","unimportant","color","add_tags","remove_tags","export_document","export_files"):
-                if self.batch_actions[key].isEnabled():
-                    self.multi_menu.addAction(self.batch_actions[key])
             self.multi_label.setText(f"{len(selected)} notes selected")
+        self.update_quick_actions()
+        self.update_note_submenus()
         if self.editing and self.edit_base is None:
-            for b in (self.editor.pin,self.editor.archive,self.editor.trash,self.editor.more,self.editor.reminder): b.hide()
+            for b in (self.editor.pin,self.editor.reminder): b.hide()
         self.update_edit_commands()
         total=sum(isinstance(self.notes.item(i).data(ROLE),Note) for i in range(self.notes.count()))
-        self.count.setText(f"{len(selected)} of {total} visible notes selected" if multiple
+        self.count.setText(f"{len(selected)} of {total} selected" if multiple
                            else f"{len(selected)} of {total} selected" if selected
                            else f"{total} note" + ("s" if total!=1 else ""))
 
@@ -2379,6 +2569,10 @@ class MainWindow(W.QMainWindow):
         opening=choice(form,"Open existing notes in",OPEN_MODES,self.open_mode)
         counts=W.QCheckBox("Show colour counts"); counts.setChecked(self.show_color_counts)
         form.addRow(counts); root.addWidget(presentation)
+        tray_option=W.QCheckBox("Minimise to system tray")
+        tray_option.setChecked(self.minimise_to_tray);tray_option.setEnabled(self.tray_available())
+        if not self.tray_available():tray_option.setToolTip("No system tray is currently available.")
+        form.addRow(tray_option)
         colours=W.QGroupBox("Colours"); colours_layout=W.QVBoxLayout(colours)
         manage=W.QPushButton("Manage colours and default…")
         manage.clicked.connect(self.palette_dialog);colours_layout.addWidget(manage);root.addWidget(colours)
@@ -2422,6 +2616,7 @@ class MainWindow(W.QMainWindow):
             self.set_history_enabled(history.isChecked())
             self.desktop_notifications=notifications.isChecked()
             self.settings.setValue("desktop_notifications",self.desktop_notifications)
+            self.minimise_to_tray=tray_option.isChecked();self.settings.setValue("minimise_to_tray",self.minimise_to_tray)
             self.settings.sync();return True
         buttons.button(enum(W.QDialogButtonBox,"StandardButton","Apply")).clicked.connect(apply)
         buttons.accepted.connect(lambda:dialog.accept() if apply() else None)
@@ -2676,6 +2871,41 @@ class MainWindow(W.QMainWindow):
             break
         self.update_navigation_actions()
 
+    def step_note(self,delta):
+        # Preserve the visible traversal order even if saving changes the
+        # modified-time sort. At the boundary leave the editor alone.
+        ids=self.visible_note_ids()
+        if not ids:return
+        anchor=self.current.id if self.current else None
+        if anchor in ids:
+            index=ids.index(anchor)
+            candidates=ids[index+1:] if delta>0 else list(reversed(ids[:index]))
+        else:candidates=ids if delta>0 else list(reversed(ids))
+        if not candidates or not self.prepare_leave():return
+        if self.search_timer.isActive():self.search_timer.stop()
+        self.refresh(clear_hidden=True)
+        visible=set(self.visible_note_ids())
+        target=next((i for i in candidates if i in visible),None)
+        if target:self.select_visible_id(target)
+
+    def cycle_pane(self,delta):
+        focused=W.QApplication.focusWidget()
+        panes=[]
+        if self.sidebar.isVisible():panes.append((self.sidebar,self.nav))
+        if self.notes.isVisible():panes.append((self.notes,self.notes))
+        elif self.calendar_scroll.isVisible():panes.append((self.calendar_scroll,self.calendar.table))
+        if self.editor_pages.currentIndex()==1 and self.editor.isVisible():
+            target=self.editor.body if self.current and self.current.kind=="text" else self.editor.item_input if self.editing else self.editor.checks
+            panes.append((self.editor,target))
+        if not panes:return
+        current=next((i for i,(owner,_) in enumerate(panes) if focused is owner or focused and owner.isAncestorOf(focused)),None)
+        index=(current+delta)%len(panes) if current is not None else (0 if delta>0 else len(panes)-1)
+        panes[index][1].setFocus()
+
+    def focus_appmenu(self):
+        bar=self.menuBar();bar.setFocus(q("FocusReason","ShortcutFocusReason"))
+        if bar.actions():bar.setActiveAction(bar.actions()[0])
+
     def focus_search(self):
         self.search.setFocus()
         self.search.selectAll()
@@ -2695,6 +2925,7 @@ class MainWindow(W.QMainWindow):
         self.settings.setValue("view","grid" if self.grid else "list")
         if hasattr(self,"mode_actions"):
             self.mode_actions[mode].setChecked(True)
+        self.update_sort_controls()
         if refresh:
             self.refresh()
             self.notes.doItemsLayout()
@@ -2721,9 +2952,11 @@ class MainWindow(W.QMainWindow):
             self.browser_pages.show()
         self.calendar_scroll.setVisible(calendar)
         self.browse_mode.setVisible(not calendar)
+        self.mode_button.setVisible(not calendar)
         self.count.setVisible(not calendar)
         if hasattr(self,"mode_actions"):
             for action in self.mode_actions.values():action.setVisible(not calendar)
+            self.display_menu.menuAction().setVisible(not calendar)
         self.delegate.calendar=calendar
         self.delegate.reminders=self.view=="reminders"
         if self.notes.mode==mode and self.notes.grid_mode==grid and self.delegate.mode==mode and getattr(self,"_browser_mode_initialized",False):return
@@ -2744,6 +2977,7 @@ class MainWindow(W.QMainWindow):
                 combo.blockSignals(True)
                 combo.setCurrentIndex(combo.findData(key))
                 combo.blockSignals(False)
+            self.update_sort_controls()
             return
         self.applied_sort=self.sort.currentData()
         self.applied_secondary=self.secondary_sort.currentData()
@@ -2759,6 +2993,8 @@ class MainWindow(W.QMainWindow):
 
     def changeEvent(self,event):
         super().changeEvent(event)
+        if event.type()==enum(C.QEvent,"Type","WindowStateChange") and hasattr(self,"tray_watch"):
+            if self.isMinimized() and self.minimise_to_tray:C.QTimer.singleShot(0,self.minimise_into_tray)
         if event.type() in (enum(C.QEvent,"Type","PaletteChange"),enum(C.QEvent,"Type","ApplicationPaletteChange"),
                             enum(C.QEvent,"Type","StyleChange")):
             self.schedule_native_appearance()
@@ -2770,49 +3006,86 @@ class MainWindow(W.QMainWindow):
     def on_palette_changed(self):
         self.notes.viewport().update()
         self.calendar.table.viewport().update()
+        self.editor.apply_note_colour()
         self.editor.refresh_links()
 
+    @staticmethod
+    def section_for_category(key):
+        view=key[0]
+        if view in ("all","pinned","checklists"):return "notes"
+        if view in ("folder","unfiled"):return "folders"
+        if view=="tag":return "tags"
+        if view in ("archive","trash"):return "storage"
+        return "planning"
+
+    def set_section_expanded(self,section,expanded):
+        if section not in SECTIONS:return
+        if expanded:self.collapsed_sections.discard(section)
+        else:self.collapsed_sections.add(section)
+        self.settings.setValue("sidebar/collapsed_sections",sorted(self.collapsed_sections))
+        self.apply_sidebar_sections()
+
+    def sidebar_header_clicked(self,item):
+        if item and item.data(NAV_HEADER):
+            section=item.data(NAV_SECTION)
+            self.set_section_expanded(section,section in self.collapsed_sections)
+
+    def apply_sidebar_sections(self):
+        self.nav.blockSignals(True)
+        for i in range(self.nav.count()):
+            item=self.nav.item(i);section=item.data(NAV_SECTION)
+            collapsed=section in self.collapsed_sections
+            if item.data(NAV_HEADER):
+                item.setData(NAV_COLLAPSED,collapsed)
+                item.setData(q("ItemDataRole","AccessibleTextRole"),
+                             SECTION_LABELS[section]+(" · collapsed" if collapsed else " · expanded"))
+            else:item.setHidden(collapsed)
+        self.nav.blockSignals(False)
+        self.nav.viewport().update()
+        if hasattr(self,"section_actions"):
+            for key,a in self.section_actions.items():a.setChecked(key not in self.collapsed_sections)
+
     def category_entries(self):
+        # Collapse is presentation-only: the same eligible categories remain
+        # reachable through Navigate and Ctrl+Tab, expanding the destination.
         return [(tuple(item.data(ROLE)),item.text()) for i in range(self.nav.count())
                 if (item:=self.nav.item(i)).data(ROLE) is not None and item.flags()&ITEM_SELECT]
 
     def sync_category_menu(self):
         if not hasattr(self,"categories_menu"):return
-        visible=self.category_entries()
-        entries=list(visible)
+        entries=self.category_entries()
         groups,attrs=self.store.folder_details
         entries=[(key,(groups[attrs[key[1]]["group_id"]]+" / "+label.strip()) if key[0]=="folder" and attrs.get(key[1],{}).get("group_id") else label) for key,label in entries]
         present={k for k,_ in entries}
         entries.extend((k,label) for k,label in getattr(self,"hidden_categories",[]) if k not in present)
         signature=tuple(entries)
-        if signature!=self.category_signature and not any(m.isVisible() for m in (self.categories_menu,self.category_folders,self.category_tags)):
+        menus=self.category_sections
+        if signature!=self.category_signature and not any(m.isVisible() for m in (self.categories_menu,*menus.values())):
             keys={k for k,_ in entries}
             for key in set(self.category_actions)-keys:
                 action=self.category_actions.pop(key);self.category_group.removeAction(action)
-                for menu in (self.categories_menu,self.category_folders,self.category_tags):menu.removeAction(action)
+                for menu in menus.values():menu.removeAction(action)
                 action.deleteLater()
-            # Stable QActions: no full rebuild merely for count or active scope change.
             for key,label in entries:
+                parent=menus[self.section_for_category(key)]
                 action=self.category_actions.get(key)
-                parent=self.category_folders if key[0] in ("folder","unfiled") else self.category_tags if key[0]=="tag" else self.categories_menu
                 if action is None:
                     action=QAction(parent);action.setCheckable(True);self.category_group.addAction(action)
                     action.triggered.connect(lambda checked=False,k=key:self.choose_category(k))
                     self.category_actions[key]=action
-                action.setText(label.replace("&","&&"))
-                parent.removeAction(action)
-                if parent is self.categories_menu:parent.insertAction(self.category_folders.menuAction(),action)
-                else:parent.addAction(action)
-            self.category_tags.setEnabled(any(k[0]=="tag" for k,_ in entries))
+                action.setText(label.strip().replace("&","&&"))
+                parent.removeAction(action);parent.addAction(action)
+            for menu in menus.values():menu.setEnabled(bool(menu.actions()))
             self.category_signature=signature
         active=(self.view,self.tag)
-        for key,action in self.category_actions.items():
-            action.setChecked(key==active)
-        self.previous_category_action.setEnabled(len(entries)>1)
-        self.next_category_action.setEnabled(len(entries)>1)
+        for key,action in self.category_actions.items():action.setChecked(key==active)
+        self.previous_category_action.setEnabled(len(self.category_entries())>1)
+        self.next_category_action.setEnabled(len(self.category_entries())>1)
 
     def choose_category(self,key):
         if key==(self.view,self.tag):
+            section=self.section_for_category(key)
+            if section in self.collapsed_sections:self.set_section_expanded(section,True)
             self.sync_category_menu();return
         if key not in {k for k,_ in self.category_entries()+getattr(self,"hidden_categories",[])}:
             self.sync_category_menu();return
@@ -2831,67 +3104,72 @@ class MainWindow(W.QMainWindow):
         notes=self.store.all() if notes is None else notes
         self.nav.blockSignals(True)
         self.nav.clear()
-        entries = [("All notes","all"),("Pinned","pinned"),("Checklists","checklists"),
-                   ("Calendar","calendar"),("Reminders","reminders"),
-                   *((label,key) for key,label in PLANNING_VIEWS.items()),
-                   ("Completed","completed"),("Archive","archive"),("Trash","trash")]
+        height=max(23,self.nav.fontMetrics().height()+7)
         planning_counts={k:sum(planning_match(n,k,day,self.include_due) for n in notes) for k in PLANNING_VIEWS}
         planning_counts["completed"]=sum(n.state=="active" and n.completed for n in notes)
         self.hidden_categories=[]
-        for label,key in entries:
-            if self.hide_empty and key in planning_counts and not planning_counts[key] and (key,None)!=(self.view,self.tag):
-                self.hidden_categories.append(((key,None),f"{label} (0)"));continue
-            item=W.QListWidgetItem(f"{label} ({planning_counts[key]})" if key in PLANNING_VIEWS else label)
-            item.setData(ROLE,(key,None))
-            item.setSizeHint(C.QSize(110,32))
+
+        def add(label,section,key=None,count=None,indent=0,header=False,group=None,icon=None,legacy=None):
+            # Keep canonical text and selection data intact; draw separate count
+            # and label columns with native palette and item background.
+            text=legacy if legacy is not None else label+(f" ({count})" if count is not None else "")
+            item=W.QListWidgetItem(text)
+            item.setData(NAV_SECTION,section);item.setData(NAV_LABEL,label)
+            item.setData(NAV_HEADER,header);item.setData(NAV_INDENT,indent)
+            if count is not None:item.setData(NAV_COUNT,count)
+            if header or group is not None:
+                item.setFlags(ITEM_ENABLED)
+                f=item.font();f.setBold(True);item.setFont(f)
+            if key is not None:item.setData(ROLE,key)
+            if group is not None:item.setData(MATCH_ROLE,group)
+            if icon is not None:item.setIcon(icon)
+            item.setSizeHint(C.QSize(90,height+(2 if header else 0)))
+            item.setToolTip("<span>"+html.escape(label+(f" — {count} notes" if count is not None else ""))+"</span>")
             self.nav.addItem(item)
-            if (key,None)==(self.view,self.tag):
-                self.nav.setCurrentItem(item)
-        notes=self.store.all() if notes is None else notes
+            if key==(self.view,self.tag):self.nav.setCurrentItem(item)
+            return item
+
+        def header(section):add(SECTION_LABELS[section],section,header=True)
+        def category(label,key,section):
+            if self.hide_empty and key in planning_counts and not planning_counts[key] and (key,None)!=(self.view,self.tag):
+                self.hidden_categories.append(((key,None),f"{label} (0)"));return
+            count=planning_counts.get(key)
+            add(label,section,(key,None),count,indent=14,
+                legacy=(label if key=="completed" else None))
+
+        header("notes")
+        for label,key in (("All notes","all"),("Pinned","pinned"),("Checklists","checklists")):category(label,key,"notes")
+        header("planning")
+        for label,key in [(label,key) for key,label in PLANNING_VIEWS.items()]+[("Calendar","calendar"),("Reminders","reminders"),("Completed","completed")]:
+            category(label,key,"planning")
+        header("folders")
         folders=self.store.folders
-        label=W.QListWidgetItem("FOLDERS")
-        label.setFlags(ITEM_ENABLED)
-        f=label.font();f.setBold(True);f.setPointSizeF(max(8,f.pointSizeF()-1));label.setFont(f)
-        self.nav.addItem(label)
         counts={None:0,**{k:0 for k in folders}}
         for n in notes:
             if n.state=="active" and n.folder_id in counts:counts[n.folder_id]+=1
         groups,attributes=self.store.folder_details
-        arranged=[(None,"Unfiled")]+sorted([(k,v) for k,v in folders.items() if attributes[k]["group_id"] is None],key=lambda kv:(folder_key(kv[1]),kv[0]))
+        add("Unfiled","folders",("unfiled",None),counts[None],indent=14)
+        for ident,name in sorted(((k,v) for k,v in folders.items() if attributes[k]["group_id"] is None),key=lambda kv:(folder_key(kv[1]),kv[0])):
+            add(name,"folders",("folder",ident),counts[ident],indent=14,icon=self.folder_icon(attributes[ident]["icon"]))
         for group,name in sorted(groups.items(),key=lambda kv:(folder_key(kv[1]),kv[0])):
-            arranged.append((("group",group),name))
-            arranged+=sorted([(k,v) for k,v in folders.items() if attributes[k]["group_id"]==group],key=lambda kv:(folder_key(kv[1]),kv[0]))
-        for ident,name in arranged:
-            if isinstance(ident,tuple):
-                item=W.QListWidgetItem(name+" ("+str(sum(counts[k] for k in folders if attributes[k]["group_id"]==ident[1]))+")")
-                item.setFlags(ITEM_ENABLED);font=item.font();font.setBold(True);item.setFont(font);item.setData(MATCH_ROLE,ident[1]);self.nav.addItem(item);continue
-            key=("folder",ident) if ident else ("unfiled",None)
-            item=W.QListWidgetItem(("    " if ident and attributes[ident]["group_id"] else "")+f"{name} ({counts[ident]})")
-            if ident:item.setIcon(self.folder_icon(attributes[ident]["icon"]))
-            item.setData(ROLE,key);item.setSizeHint(C.QSize(110,30))
-            item.setToolTip(html.escape(f"{name} — {counts[ident]} active notes"))
-            self.nav.addItem(item)
-            if key==(self.view,self.tag):self.nav.setCurrentItem(item)
-        tags = self.store.tags(notes)
+            members=sorted(((k,v) for k,v in folders.items() if attributes[k]["group_id"]==group),key=lambda kv:(folder_key(kv[1]),kv[0]))
+            add(name,"folders",count=sum(counts[k] for k,_ in members),indent=14,group=group)
+            for ident,label in members:
+                add(label,"folders",("folder",ident),counts[ident],indent=26,
+                    icon=self.folder_icon(attributes[ident]["icon"]),legacy="    "+label+f" ({counts[ident]})")
+        tags=self.store.tags(notes)
         if tags:
-            title=W.QListWidgetItem("TAGS")
-            title.setFlags(ITEM_ENABLED)
-            f=title.font()
-            f.setBold(True)
-            f.setPointSizeF(max(8,f.pointSizeF()-1))
-            title.setFont(f)
-            self.nav.addItem(title)
-            for tag in tags:
-                item=W.QListWidgetItem(tag)
-                item.setData(ROLE,("tag",tag))
-                item.setSizeHint(C.QSize(110,30))
-                self.nav.addItem(item)
-                if self.view=="tag" and tag==self.tag:
-                    self.nav.setCurrentItem(item)
+            header("tags")
+            for tag in tags:add(tag,"tags",("tag",tag),indent=14)
+        header("storage")
+        category("Archive","archive","storage");category("Trash","trash","storage")
         self.nav.blockSignals(False)
+        self.apply_sidebar_sections()
         can_empty=self.view=="trash" and any(n.state=="trashed" for n in notes)
         self.empty_trash_btn.setVisible(can_empty)
-        if hasattr(self,"empty_trash_action"):self.empty_trash_action.setEnabled(can_empty and not self.journal_blocked)
+        if hasattr(self,"empty_trash_action"):
+            self.empty_trash_action.setEnabled(can_empty and not self.journal_blocked)
+            self.empty_trash_action.setVisible(self.view=="trash")
         self.sync_category_menu()
 
     def change_match_group(self,*_):
@@ -3080,6 +3358,7 @@ class MainWindow(W.QMainWindow):
                 if w is self.group_choice:w.setCurrentIndex(w.findData(value))
                 else:w.setChecked(value)
                 w.blockSignals(False)
+            self.update_sort_controls()
             return
         self.group_by=self.group_choice.currentData();self.reverse_sort=self.reverse_choice.isChecked()
         self.settings.setValue("planning/group_by",self.group_by);self.settings.setValue("planning/reverse",self.reverse_sort)
@@ -3088,7 +3367,13 @@ class MainWindow(W.QMainWindow):
     def grouped_rows(self,notes,day):
         available=self.mode in ("list","details") and self.view not in ("calendar","reminders","archive","trash")
         self.group_choice.setEnabled(available);self.reverse_choice.setEnabled(self.view!="reminders")
-        self.group_status.setText("Grouping available in List and Details (ordinary collections)." if not available and self.group_by!="none" else "")
+        parts=[]
+        if self.group_by!="none":
+            parts.append(self.group_choice.currentText() if available else "Grouping paused in this view")
+        if self.reverse_sort and self.view!="reminders":parts.append("Reverse order")
+        if self.sort.currentData()=="color":parts.append(self.secondary_sort.currentText())
+        self.group_status.setText(" · ".join(parts))
+        self.update_sort_controls()
         self.group_status.setVisible(bool(self.group_status.text()))
         if not available or self.group_by=="none":return [(None,notes)]
         folders=self.store.folders;groups,attrs=self.store.folder_details;palette=list(self.colors)
@@ -3421,7 +3706,7 @@ class MainWindow(W.QMainWindow):
         self.calendar_archived=bool(include)
         self.refresh(clear_hidden=True)
 
-    def select_view(self,view,tag=None):
+    def select_view(self,view,tag=None,expand_section=True):
         if not self.prepare_leave():
             self.refresh_sidebar()
             return
@@ -3434,6 +3719,8 @@ class MainWindow(W.QMainWindow):
             self.applied_sort=self.sort.currentData();self.secondary_sort.setVisible(self.applied_sort=="color")
         if view=="folder" and tag not in self.store.folders:view,tag="all",None
         self.view,self.tag=view,tag
+        section=self.section_for_category((view,tag))
+        if expand_section and section in self.collapsed_sections:self.set_section_expanded(section,True)
         self.selected_ids.clear()
         self.current=None
         self.editor_pages.setCurrentIndex(0)
@@ -3713,6 +4000,7 @@ class MainWindow(W.QMainWindow):
             if self.editing:self.edit_base=old
             self.editor.update_meta(old,update_original=self.editing);self.refresh()
             self.next_task_id=new.id if new else None;self.next_task_action.setVisible(bool(new))
+            self.update_note_submenus()
             self.statusBar().showMessage("Completed; next occurrence due "+new.due_date if new else "Completed; series ended",10000)
         except Exception as exc:self.error("Recurring task not completed",exc)
 
@@ -3787,7 +4075,7 @@ class MainWindow(W.QMainWindow):
         self.selected_ids.clear()
         self.editor.set_note(self.current,True)
         self.editor_pages.setCurrentIndex(1)
-        for b in (self.editor.pin,self.editor.archive,self.editor.trash,self.editor.more,self.editor.reminder): b.hide()
+        for b in (self.editor.pin,self.editor.reminder): b.hide()
         self.ensure_editor_width()
         self.refresh()
         self.focus_new_note()
@@ -3829,6 +4117,36 @@ class MainWindow(W.QMainWindow):
             if self.update_current(state=dest):
                 self.select_view("archive" if dest=="archived" else "all")
 
+    def visible_note_ids(self):
+        return [self.notes.item(i).data(ROLE).id for i in range(self.notes.count())
+                if isinstance(self.notes.item(i).data(ROLE),Note)]
+
+    def select_visible_id(self,ident):
+        try:note=self.store.get(ident) if ident else None
+        except Exception as exc:
+            self.error("Cannot open note",exc);return False
+        if note and ident in self.visible_note_ids():
+            self.show_note(note)
+            item=next((self.notes.item(i) for i in range(self.notes.count())
+                       if isinstance(self.notes.item(i).data(ROLE),Note) and self.notes.item(i).data(ROLE).id==ident),None)
+            if item:self.notes.scrollToItem(item)
+            return True
+        return False
+
+    def after_trash(self,before,removed):
+        # Choose the next remaining visible record, then the preceding one;
+        # keep the category, query, colour, sorting and calendar selection.
+        removed=set(removed)
+        index=min((i for i,ident in enumerate(before) if ident in removed),default=0)
+        self.current=None;self.selected_ids.clear()
+        self.editor_pages.setCurrentIndex(0);self.restore_selection()
+        self.refresh(clear_hidden=True)
+        visible=set(self.visible_note_ids())
+        candidate=next((i for i in before[index:] if i in visible and i not in removed),None)
+        if candidate is None:candidate=next((i for i in reversed(before[:index]) if i in visible and i not in removed),None)
+        if candidate is None:candidate=next(iter(self.visible_note_ids()),None)
+        self.select_visible_id(candidate)
+
     def trash(self):
         if len(self.selected_ids)>1:
             states={n.state for n in self.selected_notes()}
@@ -3840,8 +4158,9 @@ class MainWindow(W.QMainWindow):
                 if self.update_current(state=dest):
                     self.select_view("archive" if dest=="archived" else "all")
             else:
+                before=self.visible_note_ids();ident=self.current.id
                 if self.update_current(state="trashed",trashed_from=self.current.state):
-                    self.select_view("trash")
+                    self.after_trash(before,{ident})
 
     def duplicate_options(self):
         dialog=W.QDialog(self); dialog.setWindowTitle("Duplicate note")
@@ -3969,7 +4288,12 @@ class MainWindow(W.QMainWindow):
             return
         try:
             if action=="delete":self.backups.stop_job()
+            before=self.visible_note_ids() if action=="trash" else []
             changed=self.store.batch(ids,action,**kwargs)
+            if action=="trash":
+                self.after_trash(before,ids)
+                self.statusBar().showMessage(f"{changed} of {count} selected notes changed",5000)
+                return
             if self.current and self.current.id in ids:
                 latest=self.store.get(self.current.id)
                 if latest:
@@ -3991,20 +4315,10 @@ class MainWindow(W.QMainWindow):
             if ident not in self.selected_ids:
                 return
         menu=W.QMenu(self)
-        if len(self.selected_ids)>1:
-            for action in self.multi_menu.actions():
-                menu.addAction(action)
-        else:
-            if self.stop_repeat_action.isVisible():menu.addAction(self.stop_repeat_action)
-            for key in ("edit","complete","find","search_match","pin","duplicate","move_folder","archive","trash","calendar_date","my_day","importance","due_date","clear_due","reminder","ack_reminder","snooze_reminder","skip_calendar","skip_reminder","delete"):
-                action=self.note_actions[key]
-                if action.isEnabled():
-                    menu.addAction(action)
-            for action in self.batch_actions.values():
-                if action.isEnabled():
-                    menu.addAction(action)
-        if menu.actions():
+        self.build_note_surface(menu,extra=True,contextual=True)
+        if any(not a.isSeparator() for a in menu.actions()):
             (getattr(menu,"exec",None) or menu.exec_)(self.notes.viewport().mapToGlobal(pos))
+        menu.deleteLater()
 
     def planning_targets(self,field):
         """Capture displayed expectations before any modal or content flush."""
@@ -4261,11 +4575,47 @@ class MainWindow(W.QMainWindow):
         except Exception as exc:
             self.statusBar().showMessage(f"Reminder error: {exc}",8000)
 
+    def setup_tray(self):
+        if self.tray is not None or not W.QSystemTrayIcon.isSystemTrayAvailable():return
+        self.tray=W.QSystemTrayIcon(app_icon(),self);self.tray.setToolTip(APP_NAME)
+        self.tray_menu=W.QMenu(self)
+        self.tray_menu.addAction("Open Mosayq Pad",self.restore_from_tray)
+        self.tray_menu.addSeparator()
+        self.tray_menu.addAction("New note",lambda:self.tray_create("text"))
+        self.tray_menu.addAction("New checklist",lambda:self.tray_create("checklist"))
+        self.tray_menu.addSeparator();self.tray_menu.addAction("Quit",self.quit_from_tray)
+        self.tray.setContextMenu(self.tray_menu);self.tray.activated.connect(self.tray_click)
+        self.tray.show()
+
+    def tray_available(self):
+        return bool(self.tray is not None and self.tray.isVisible() and W.QSystemTrayIcon.isSystemTrayAvailable())
+
+    def check_tray(self):
+        if self.tray_hidden and not self.tray_available():self.restore_from_tray()
+        if self.tray is None:self.setup_tray()
+
+    def minimise_into_tray(self):
+        if not self.minimise_to_tray or not self.isMinimized() or not self.tray_available():return
+        if W.QApplication.activeModalWidget() is not None:return
+        self.tray_hidden=True
+        for dialog in (self.shortcuts_dialog,self.about_dialog):
+            if dialog is not None:dialog.hide()
+        self.hide()
+
+    def restore_from_tray(self):
+        self.tray_hidden=False
+        self.setWindowState(self.windowState() & ~q("WindowState","WindowMinimized"))
+        self.show();self.raise_();self.activateWindow()
+
+    def tray_create(self,kind):
+        self.restore_from_tray();self.create(kind)
+
+    def quit_from_tray(self):
+        self.restore_from_tray();self.close()
+
     def tray_click(self,reason):
         if reason in (enum(W.QSystemTrayIcon,"ActivationReason","Trigger"),enum(W.QSystemTrayIcon,"ActivationReason","DoubleClick")):
-            self.showNormal()
-            self.raise_()
-            self.activateWindow()
+            self.restore_from_tray()
 
     def import_text(self):
         if not self.prepare_leave():
@@ -4470,29 +4820,22 @@ class MainWindow(W.QMainWindow):
         if path.exists():
             G.QDesktopServices.openUrl(C.QUrl.fromLocalFile(str(path)))
         else:
-            self.shortcuts()
+            self.statusBar().showMessage("README.md not found in the application source.",8000)
 
     def shortcuts(self):
-        W.QMessageBox.information(self,"Keyboard Shortcuts",
-            "Ctrl+N                 New note\nCtrl+Shift+N       New checklist\nCtrl+S                 Save draft\nF2                      Edit note\nCtrl+Shift+F       Find in note\nF3 / Shift+F3       Next / previous match\nCtrl+Z / Ctrl+Shift+Z Undo / redo\nCtrl+F                 Search\nAlt+Down               Search history\nAlt+Left / Alt+Right   Note back / forward\nCtrl+click             Follow note link in Edit\nCtrl+1 / Ctrl+2    Grid / Details\nCtrl+3 / Ctrl+4    List / Large Grid\nCtrl+L                 Toggle layout\nCtrl+Tab / Ctrl+Shift+Tab   Next / previous category\nF9 / Shift+F9       Show/hide sidebar / switch position\nCtrl+A                 Select all visible (note browser)\nCtrl+Click / Shift+Click   Toggle / range selection\nEsc                     Clear multiple selection\nCtrl+P                 Pin / unpin\nCtrl+Shift+D       Duplicate note\nCtrl+Shift+A       Archive / unarchive\nCtrl+Shift+Delete  Trash / restore\nCtrl+R                 Reminder\nF1                      Documentation\nCtrl+Q                 Quit")
+        return show_shortcuts(self)
 
     def about(self):
-        box=W.QMessageBox(self)
-        box.setWindowTitle(f"About {APP_NAME}")
-        box.setIconPixmap(app_icon().pixmap(96,96))
-        box.setTextFormat(q("TextFormat","RichText"))
-        box.setText(f"<h2>{APP_NAME} {VERSION}</h2><p>Local, colour-organised notes and checklists.</p>"
-                    "<p>GPL-3.0-or-later · brunonlinespace</p>"
-                    '<p><a href="https://github.com/pythoine/mosayq-pad">GitHub Repository</a></p>'
-                    f"<p>Data: {html.escape(str(self.store.path.parent))}</p><p>Qt {C.QT_VERSION_STR}</p>")
-        box.setStandardButtons(enum(W.QMessageBox,"StandardButton","Ok"))
-        execute(box)
+        return show_about(self,APP_ICON_PATH)
 
     def closeEvent(self,event):
         if not self.prepare_leave():
             event.ignore()
             return
         if hasattr(self,"backups"):self.backups.close()
+        for dialog in (self.shortcuts_dialog,self.about_dialog):
+            if dialog is not None:dialog.close()
+        self.tray_watch.stop()
         self.settings.setValue("geometry",self.saveGeometry())
         self.save_pane_settings()
         self.settings.setValue("sort",self.sort.currentData())

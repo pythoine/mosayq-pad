@@ -11,7 +11,7 @@ from copy import deepcopy
 from datetime import date, datetime, timezone, timedelta
 from .recurrence import REPEATS, effective_title, instant, stamp, resolve_wall, zone, alarm_at, occurs_on, repeat_label, alarm_label, canonical_repeat, first_alarm_pair, next_alarm_pair, nominal_slot, with_exclusion, SNOOZE_MINUTES, slots
 from pathlib import Path
-from . import APP_NAME, VERSION
+from . import APP_NAME, VERSION, DESKTOP_ID
 from .storage import LegacySchema6Error, COLORS, Note, Store, normalize_tags, now, legacy_data_dir, migrate_legacy_database, new_item, editable_fields, completion_fields, folder_key
 from .drafts import DraftJournal
 from .backup_ui import BackupController, BackupManager, read_selected, as_local, wait_for_read
@@ -533,9 +533,17 @@ class ChecklistDelegate(W.QStyledItemDelegate):
         doc=G.QTextDocument()
         doc.setDocumentMargin(1)
         font=G.QFont(option.font)
-        font.setStrikeOut(index.data(q("ItemDataRole","CheckStateRole"))==CHECKED)
+        state=index.data(q("ItemDataRole","CheckStateRole"))
+        checked=getattr(state,"value",state)==getattr(CHECKED,"value",CHECKED)
+        font.setStrikeOut(checked)
         doc.setDefaultFont(font)
         doc.setPlainText(text)
+        # Explicit fragment formatting survives link and search overlays in
+        # both Qt bindings; the stored checklist text remains plain text.
+        cursor=G.QTextCursor(doc)
+        cursor.select(enum(G.QTextCursor,"SelectionType","Document"))
+        strike=G.QTextCharFormat();strike.setFontStrikeOut(checked)
+        cursor.mergeCharFormat(strike)
         doc.setTextWidth(max(30,width))
         for start,end,_,_ in links(text):
             cursor=G.QTextCursor(doc)
@@ -1671,8 +1679,7 @@ class MainWindow(W.QMainWindow):
         self.reverse_sort=str(settings.value("planning/reverse","false")).lower() in ("true","1")
         self.group_by=settings.value("planning/group_by","none")
         if self.group_by not in ("none","due","folder","color"):self.group_by="none"
-        self.minimise_to_tray=str(settings.value("minimise_to_tray","false")).lower() in ("true","1")
-        self.tray=None;self.tray_hidden=False;self.shortcuts_dialog=None;self.about_dialog=None
+        self.tray=None;self.shortcuts_dialog=None;self.about_dialog=None
         self.desktop_notifications = str(settings.value("desktop_notifications","true")).lower() not in ("false","0")
         self.show_color_counts = str(settings.value("show_color_counts", "true")).lower() not in ("false", "0")
         self.setWindowTitle(f"{APP_NAME} {VERSION}")
@@ -1703,6 +1710,7 @@ class MainWindow(W.QMainWindow):
         # Retire only the obsolete app preference; never restore an old mode.
         try:
             if settings.contains("theme"):settings.remove("theme")
+            if settings.contains("minimise_to_tray"):settings.remove("minimise_to_tray")
         except (OSError,ValueError,RuntimeError):
             pass
         self._appearance_timer=C.QTimer(self)
@@ -1718,8 +1726,6 @@ class MainWindow(W.QMainWindow):
         self.initial_pane_restore=True
         self.restore_pane_settings()
         self.setup_tray()
-        self.tray_watch=C.QTimer(self);self.tray_watch.setInterval(2000)
-        self.tray_watch.timeout.connect(self.check_tray);self.tray_watch.start()
         self.notified_reminders=set()
         self.due_tokens=set()
         self.remind_timer = C.QTimer(self)
@@ -1826,6 +1832,8 @@ class MainWindow(W.QMainWindow):
         self.nav = W.QListWidget()
         self.nav.setMinimumWidth(125)
         self.nav.setMaximumWidth(275)
+        # Bound the splitter child itself, not only its inner navigation list.
+        self.sidebar.setMaximumWidth(self.nav.maximumWidth()+7)
         self.nav.setItemDelegate(SidebarDelegate(self.nav))
         self.nav.setHorizontalScrollBarPolicy(q("ScrollBarPolicy","ScrollBarAlwaysOff"))
         self.nav.itemClicked.connect(self.sidebar_header_clicked)
@@ -1992,11 +2000,10 @@ class MainWindow(W.QMainWindow):
         multi_layout.addStretch()
         self.editor_pages.addWidget(multi)
         self.content_splitter.addWidget(self.editor_pages)
-        self.splitter.setStretchFactor(0,0)
-        self.splitter.setStretchFactor(1,1)
+        self.set_sidebar_stretch()
         self.content_splitter.setStretchFactor(0,2)
         self.content_splitter.setStretchFactor(1,3)
-        self.splitter.setSizes([160,1090])
+        self.splitter.setSizes([160,1090] if self.sidebar_position=="left" else [1090,160])
         self.content_splitter.setSizes([40,60])
         outer.addWidget(self.splitter,1)
         self.setCentralWidget(central)
@@ -2478,7 +2485,12 @@ class MainWindow(W.QMainWindow):
         if self.sidebar_visible and len(sizes)==2 and 0<=index<2 and sizes[index]>=125:
             self.sidebar_width=max(125,min(275,sizes[index]))
 
+    def set_sidebar_stretch(self):
+        self.splitter.setStretchFactor(self.splitter.indexOf(self.sidebar),0)
+        self.splitter.setStretchFactor(self.splitter.indexOf(self.content_splitter),1)
+
     def apply_sidebar_sizes(self):
+        self.set_sidebar_stretch()
         self.sidebar_layout.setContentsMargins(0 if self.sidebar_position=="left" else 7,0,7 if self.sidebar_position=="left" else 0,0)
         self.sidebar.setVisible(self.sidebar_visible)
         if self.sidebar_visible:
@@ -2569,10 +2581,6 @@ class MainWindow(W.QMainWindow):
         opening=choice(form,"Open existing notes in",OPEN_MODES,self.open_mode)
         counts=W.QCheckBox("Show colour counts"); counts.setChecked(self.show_color_counts)
         form.addRow(counts); root.addWidget(presentation)
-        tray_option=W.QCheckBox("Minimise to system tray")
-        tray_option.setChecked(self.minimise_to_tray);tray_option.setEnabled(self.tray_available())
-        if not self.tray_available():tray_option.setToolTip("No system tray is currently available.")
-        form.addRow(tray_option)
         colours=W.QGroupBox("Colours"); colours_layout=W.QVBoxLayout(colours)
         manage=W.QPushButton("Manage colours and default…")
         manage.clicked.connect(self.palette_dialog);colours_layout.addWidget(manage);root.addWidget(colours)
@@ -2616,7 +2624,6 @@ class MainWindow(W.QMainWindow):
             self.set_history_enabled(history.isChecked())
             self.desktop_notifications=notifications.isChecked()
             self.settings.setValue("desktop_notifications",self.desktop_notifications)
-            self.minimise_to_tray=tray_option.isChecked();self.settings.setValue("minimise_to_tray",self.minimise_to_tray)
             self.settings.sync();return True
         buttons.button(enum(W.QDialogButtonBox,"StandardButton","Apply")).clicked.connect(apply)
         buttons.accepted.connect(lambda:dialog.accept() if apply() else None)
@@ -2993,8 +3000,6 @@ class MainWindow(W.QMainWindow):
 
     def changeEvent(self,event):
         super().changeEvent(event)
-        if event.type()==enum(C.QEvent,"Type","WindowStateChange") and hasattr(self,"tray_watch"):
-            if self.isMinimized() and self.minimise_to_tray:C.QTimer.singleShot(0,self.minimise_into_tray)
         if event.type() in (enum(C.QEvent,"Type","PaletteChange"),enum(C.QEvent,"Type","ApplicationPaletteChange"),
                             enum(C.QEvent,"Type","StyleChange")):
             self.schedule_native_appearance()
@@ -4578,44 +4583,14 @@ class MainWindow(W.QMainWindow):
     def setup_tray(self):
         if self.tray is not None or not W.QSystemTrayIcon.isSystemTrayAvailable():return
         self.tray=W.QSystemTrayIcon(app_icon(),self);self.tray.setToolTip(APP_NAME)
-        self.tray_menu=W.QMenu(self)
-        self.tray_menu.addAction("Open Mosayq Pad",self.restore_from_tray)
-        self.tray_menu.addSeparator()
-        self.tray_menu.addAction("New note",lambda:self.tray_create("text"))
-        self.tray_menu.addAction("New checklist",lambda:self.tray_create("checklist"))
-        self.tray_menu.addSeparator();self.tray_menu.addAction("Quit",self.quit_from_tray)
-        self.tray.setContextMenu(self.tray_menu);self.tray.activated.connect(self.tray_click)
+        # Notification transport only; never hide the main window on minimise.
+        self.tray.activated.connect(self.tray_click)
         self.tray.show()
-
-    def tray_available(self):
-        return bool(self.tray is not None and self.tray.isVisible() and W.QSystemTrayIcon.isSystemTrayAvailable())
-
-    def check_tray(self):
-        if self.tray_hidden and not self.tray_available():self.restore_from_tray()
-        if self.tray is None:self.setup_tray()
-
-    def minimise_into_tray(self):
-        if not self.minimise_to_tray or not self.isMinimized() or not self.tray_available():return
-        if W.QApplication.activeModalWidget() is not None:return
-        self.tray_hidden=True
-        for dialog in (self.shortcuts_dialog,self.about_dialog):
-            if dialog is not None:dialog.hide()
-        self.hide()
-
-    def restore_from_tray(self):
-        self.tray_hidden=False
-        self.setWindowState(self.windowState() & ~q("WindowState","WindowMinimized"))
-        self.show();self.raise_();self.activateWindow()
-
-    def tray_create(self,kind):
-        self.restore_from_tray();self.create(kind)
-
-    def quit_from_tray(self):
-        self.restore_from_tray();self.close()
 
     def tray_click(self,reason):
         if reason in (enum(W.QSystemTrayIcon,"ActivationReason","Trigger"),enum(W.QSystemTrayIcon,"ActivationReason","DoubleClick")):
-            self.restore_from_tray()
+            self.setWindowState(self.windowState() & ~q("WindowState","WindowMinimized"))
+            self.show();self.raise_();self.activateWindow()
 
     def import_text(self):
         if not self.prepare_leave():
@@ -4835,7 +4810,6 @@ class MainWindow(W.QMainWindow):
         if hasattr(self,"backups"):self.backups.close()
         for dialog in (self.shortcuts_dialog,self.about_dialog):
             if dialog is not None:dialog.close()
-        self.tray_watch.stop()
         self.settings.setValue("geometry",self.saveGeometry())
         self.save_pane_settings()
         self.settings.setValue("sort",self.sort.currentData())
@@ -4875,16 +4849,101 @@ def failure_message(phase,exc):
     else:detail="Operation failed; preserve the original profile and retry. Do not replace or delete data based on this message."
     return heading+". "+detail
 
-def run(data_dir,migrate_default=False):
-    app=W.QApplication(sys.argv[:1])
+def configure_application_identity(app):
     app.setApplicationName(APP_NAME)
+    app.setApplicationDisplayName(APP_NAME)
     app.setApplicationVersion(VERSION)
     app.setOrganizationName("brunonlinespace")
     app.setWindowIcon(app_icon())
-    data_dir=Path(data_dir)
+    if sys.platform.startswith("linux"):
+        # Qt Wayland app_id / desktop association must match the installed
+        # desktop basename, not the separate reverse-DNS AppStream ID.
+        app.setDesktopFileName(DESKTOP_ID)
+
+
+def fresh_profile_directory(candidate,protected):
+    """Require an empty, independent directory without modifying any profile."""
+    candidate=Path(candidate)
+    resolved=candidate.resolve(strict=True)
+    if candidate.is_symlink() or not resolved.is_dir():
+        raise ValueError("Choose an empty, ordinary directory.")
+    for directory in protected:
+        original=Path(directory).resolve()
+        if resolved==original or original in resolved.parents or resolved in original.parents:
+            raise ValueError("Choose a separate directory, outside the existing profiles.")
+    if any(resolved.iterdir()):
+        raise ValueError("The new profile directory must be completely empty.")
+    return resolved
+
+
+def choose_fresh_profile(affected,protected):
+    """Show exact affected location; never automatically migrate or delete it."""
+    from .storage import default_data_dir
+    affected=Path(affected).resolve()
+    dialog=W.QDialog()
+    dialog.setWindowTitle("Legacy Mosayq Pad data")
+    layout=W.QVBoxLayout(dialog)
+    info=W.QLabel("This profile was created by the retired 0.1.1–0.1.3 line (schema 6). "
+                  "It cannot be opened directly. Your original data has not been replaced. "
+                  "You can open its folder, start with a separate empty profile, or cancel.")
+    info.setWordWrap(True);layout.addWidget(info)
+    path=W.QLineEdit(str(affected));path.setReadOnly(True);layout.addWidget(path)
+    help_text=W.QLabel("For a fresh normal launch, close all Mosayq Pad instances and preserve "
+                       "the affected default or legacy profile by renaming its folder in your file manager. "
+                       "If using a custom profile, choose a different folder instead. "
+                       "No automatic removal or conversion is performed.")
+    help_text.setWordWrap(True);layout.addWidget(help_text)
+    buttons=W.QDialogButtonBox()
+    open_folder=buttons.addButton("Open data location",enum(W.QDialogButtonBox,"ButtonRole","ActionRole"))
+    fresh=buttons.addButton("Start with a new, separate profile",enum(W.QDialogButtonBox,"ButtonRole","ActionRole"))
+    cancel=buttons.addButton(enum(W.QDialogButtonBox,"StandardButton","Cancel"))
+    cancel.setDefault(True);buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    result=None
+    def show_folder():
+        if not G.QDesktopServices.openUrl(C.QUrl.fromLocalFile(str(affected))):
+            plain_message(dialog,"Open data location","Open this folder manually:\n"+str(affected))
+    def choose():
+        nonlocal result
+        selected=W.QFileDialog.getExistingDirectory(dialog,"Choose or create an empty profile directory",str(affected.parent))
+        if not selected:return
+        try:
+            result=fresh_profile_directory(selected,(*protected,affected,default_data_dir(),legacy_data_dir()))
+        except (OSError,ValueError,RuntimeError) as exc:
+            plain_message(dialog,"Cannot use this directory",str(exc),enum(W.QMessageBox,"Icon","Warning"))
+            return
+        dialog.accept()
+    open_folder.clicked.connect(show_folder);fresh.clicked.connect(choose)
+    dialog.resize(650,dialog.sizeHint().height())
+    if execute(dialog)!=enum(W.QDialog,"DialogCode","Accepted"):
+        return None
+    return result
+
+
+def run(data_dir,migrate_default=False):
+    app=W.QApplication(sys.argv[:1])
+    configure_application_identity(app)
     if os.name=="posix":
         os.umask(0o077)
+    data_dir=Path(data_dir)
+    protected=[data_dir]
+    fresh=False
+    while True:
+        result=run_profile(app,data_dir,migrate_default,fresh=fresh)
+        if not isinstance(result,Path):
+            return result
+        # Locks have been released; leave the rejected profile untouched.
+        protected.append(result)
+        selected=choose_fresh_profile(result,protected)
+        if selected is None:return 1
+        data_dir=selected;migrate_default=False;fresh=True
+
+
+def run_profile(app,data_dir,migrate_default=False,*,fresh=False):
+    data_dir=Path(data_dir)
     try:
+        if fresh:
+            fresh_profile_directory(data_dir,())
         create_private_dir(data_dir)
         for name in ("mosayq-pad.lock","mosaic-pad.lock","settings.ini"):
             validate_internal_file(data_dir/name)
@@ -4914,6 +4973,8 @@ def run(data_dir,migrate_default=False):
             phase="Migrate legacy database"
             migrated=migrate_legacy_database(old,data_dir)
         phase="Open database"
+        if fresh and any(p.name not in ("mosayq-pad.lock","mosaic-pad.lock") for p in data_dir.iterdir()):
+            raise ValueError("New profile directory is no longer empty.")
         store=Store(data_dir/"notes.sqlite3")
         phase="Open settings"
         settings_path=data_dir/"settings.ini"
@@ -4923,6 +4984,12 @@ def run(data_dir,migrate_default=False):
         phase="Initialise window"
         window=MainWindow(store,settings)
         window.show()
+        if fresh:
+            plain_message(window,"Separate profile",
+                          "Mosayq Pad is now using a new, empty profile. Existing data was retained.\n\n"
+                          "Current data location:\n"+str(data_dir)+"\n\n"
+                          "For subsequent launches of this separate profile, pass --data-dir followed by "
+                          "the quoted directory path to main.py or the packaged executable.")
         if store.migration_snapshot:
             plain_message(window,"Database upgraded",f"Your notes have been upgraded to schema 11. The verified schema-{store.migration_source_version} recovery database is retained at:\n"+str(store.migration_snapshot)+"\n\nTo roll back, close this app and open a copy of the snapshot in a separate profile using the previous compatible version. The upgraded database is not backward compatible.")
         if migrated is not None:
@@ -4931,6 +4998,10 @@ def run(data_dir,migrate_default=False):
             window.statusBar().showMessage("Both data stores exist; using Mosayq Pad data. Original Mosaic Pad data retained.",10000)
         phase="Run application"
         return execute(app)
+    except LegacySchema6Error:
+        # The migration source differs from the intended destination.
+        # Return the actual rejected directory, not the generic default.
+        return (old if phase=="Migrate legacy database" else data_dir).resolve()
     except Exception as exc:
         plain_message(None,"Mosayq Pad could not start",failure_message(phase,exc),enum(W.QMessageBox,"Icon","Critical"))
         return 1

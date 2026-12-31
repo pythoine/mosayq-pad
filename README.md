@@ -14,7 +14,7 @@
 
 Mosayq Pad is an independent, offline, colour-organised notes and checklists desktop application built with Python and Qt. Inspired by the simplicity of ColorNote and the task organisation of Microsoft To Do, it brings fast note-taking, personal planning and reminders together in one local workspace.
 
-**Current release:** `0.2.6`
+**Current release:** `0.2.7`
 
 Repository: <https://github.com/pythoine/mosayq-pad>
 
@@ -36,7 +36,7 @@ Notes and checklists belong to a local collection. Text and Markdown files may b
 - Calendar dates, recurring deadlines, one-time and recurring reminders, snooze and acknowledgement.
 - Recoverable Archive and Trash, multiselection operations, and deliberate permanent deletion.
 - Import, export of selected or all notes, JSON backup and local recovery.
-- Native Qt appearance, flexible workspace layout, colour-coordinated note surfaces, and optional system tray minimisation.
+- Native Qt appearance, flexible workspace layout, and colour-coordinated note surfaces.
 
 ## Interface
 
@@ -64,12 +64,6 @@ Add notes to My Day, mark importance, set deadlines and find pending, overdue or
 Use the Calendar alongside the note browser. Calendar dates, task deadlines and reminders are separate scheduling features, with support for recurring rules. Completing a repeating task can create its next occurrence while retaining the completed task.
 
 Reminders support one-time dates and times, recurrence, snoozing and acknowledgement. Desktop notifications depend on the platform notification service; due reminders are also available in Mosayq Pad. The application must remain running for reminder delivery.
-
-## System tray
-
-On desktops with a supported system tray, enable **Minimise to system tray** in **Edit → Settings**. The main window can then disappear from the taskbar while reminders, saving and configured backups continue to run. Use the tray icon to reopen the application or create a note or checklist.
-
-Quit or close the main window to stop the application. Closing is not the same as minimising to the tray. If the tray is unavailable, normal window minimisation remains available.
 
 ## Archive and Trash
 
